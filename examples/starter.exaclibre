@@ -1,0 +1,350 @@
+{
+  "version": 2,
+  "title": "A little signal, a little motion",
+  "elements": [
+    {
+      "id": 1,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 42.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            110.0,
+            80.0
+          ],
+          "text": "What does a drawing sound like?"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "color": [
+        124,
+        129,
+        147
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            113.0,
+            128.0
+          ],
+          "text": "a small experiment in sound & motion"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            120.0,
+            250.0
+          ],
+          "size": [
+            170.0,
+            135.0
+          ],
+          "text": "OSC\n220 Hz\nSAW"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            440.0,
+            250.0
+          ],
+          "size": [
+            170.0,
+            135.0
+          ],
+          "text": "LPF\n800 Hz\nQ 0.7"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            760.0,
+            250.0
+          ],
+          "size": [
+            150.0,
+            135.0
+          ],
+          "text": "OUT"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "color": [
+        181,
+        166,
+        229
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            440.0,
+            495.0
+          ],
+          "size": [
+            170.0,
+            115.0
+          ],
+          "text": "LFO\n0.3 Hz\nSINE"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 8,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 9,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1000.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 6,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": "Cutoff"
+          }
+        }
+      }
+    },
+    {
+      "id": 10,
+      "color": [
+        124,
+        129,
+        147
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            148.0,
+            405.0
+          ],
+          "text": "the voice"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "color": [
+        181,
+        166,
+        229
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            645.0,
+            530.0
+          ],
+          "text": "a slow breath\nopens the filter"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "color": [
+        145,
+        149,
+        165
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            117.0,
+            680.0
+          ],
+          "text": "Draw a box. Give it a name. Follow the sound."
+        }
+      }
+    }
+  ],
+  "next_id": 13
+}

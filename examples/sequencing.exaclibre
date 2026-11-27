@@ -1,0 +1,838 @@
+{
+  "version": 2,
+  "title": "Sequence sketches",
+  "elements": [
+    {
+      "id": 1,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 48.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            65.0,
+            20.0
+          ],
+          "text": "Sequence sketches"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "color": [
+        96,
+        166,
+        214
+      ],
+      "compact": false,
+      "font_size": 25.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            67.0,
+            90.0
+          ],
+          "text": "Drag blue values. Paint steps. Draw a curve. Patch time itself."
+        }
+      }
+    },
+    {
+      "id": 3,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            70.0,
+            330.0
+          ],
+          "size": [
+            150.0,
+            96.0
+          ],
+          "text": "CLOCK\nBPM 120"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            340.0,
+            420.0
+          ],
+          "size": [
+            360.0,
+            170.0
+          ],
+          "text": "STEPS\nMODE NOTES\nVALUES C3 E3 G3 B3 A3 G3 E3 D3\nGATES 1 1 1 0 1 1 1 1\nRATCHETS 1 1 2 1 1 2 1 1"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            800.0,
+            420.0
+          ],
+          "size": [
+            150.0,
+            96.0
+          ],
+          "text": "ADSR\nA 5 ms\nD 150 ms\nS 0.3\nR 100 ms"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1060.0,
+            390.0
+          ],
+          "size": [
+            300.0,
+            150.0
+          ],
+          "text": "CURVE\nFREQ 0.5\nPOINTS 0 0.2 0.9 0.4 -0.6 -0.2 0.5 0.1"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            800.0,
+            740.0
+          ],
+          "size": [
+            150.0,
+            70.0
+          ],
+          "text": "OSC\nFREQ 0\nSAW\nAMP 0.2"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1060.0,
+            740.0
+          ],
+          "size": [
+            150.0,
+            70.0
+          ],
+          "text": "VCA\nGAIN 0"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1320.0,
+            740.0
+          ],
+          "size": [
+            150.0,
+            70.0
+          ],
+          "text": "LPF\nCUTOFF 1800\nQ 1.2"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1570.0,
+            740.0
+          ],
+          "size": [
+            130.0,
+            70.0
+          ],
+          "text": "OUT\nGAIN 0.6"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            340.0,
+            900.0
+          ],
+          "size": [
+            150.0,
+            96.0
+          ],
+          "text": "DIVIDER\nRATIO 4"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1320.0,
+            1010.0
+          ],
+          "size": [
+            330.0,
+            150.0
+          ],
+          "text": "SCOPE"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": "ClockInput"
+          }
+        }
+      }
+    },
+    {
+      "id": 14,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Replace",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": "Frequency"
+          }
+        }
+      }
+    },
+    {
+      "id": 15,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Gate",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": "Gate"
+          }
+        }
+      }
+    },
+    {
+      "id": 16,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 8,
+            "output": "Main",
+            "parameter": "Amplitude"
+          }
+        }
+      }
+    },
+    {
+      "id": 17,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 8,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 18,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 8,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 9,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 19,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 9,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 10,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 20,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 65.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 9,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 12,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 21,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 40.0,
+      "amount": 1500.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 6,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 9,
+            "output": "Main",
+            "parameter": "Cutoff"
+          }
+        }
+      }
+    },
+    {
+      "id": 22,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 40.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 11,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 23,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 70.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 11,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 6,
+            "output": "Main",
+            "parameter": "Reset"
+          }
+        }
+      }
+    },
+    {
+      "id": 24,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 24.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            340.0,
+            640.0
+          ],
+          "text": "one clock, independent outputs"
+        }
+      }
+    },
+    {
+      "id": 25,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 24.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            510.0,
+            920.0
+          ],
+          "text": "four beats / redraw the movement"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "color": [
+        96,
+        166,
+        214
+      ],
+      "compact": false,
+      "font_size": 24.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            70.0,
+            1170.0
+          ],
+          "text": "STEPS: drag bars / Alt-click rests / double-click notes"
+        }
+      }
+    },
+    {
+      "id": 27,
+      "color": [
+        96,
+        166,
+        214
+      ],
+      "compact": false,
+      "font_size": 24.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            70.0,
+            1220.0
+          ],
+          "text": "Blue boxes: drag to scrub / Shift = fine / double-click to type"
+        }
+      }
+    }
+  ],
+  "next_id": 28
+}

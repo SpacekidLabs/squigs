@@ -1,0 +1,1526 @@
+{
+  "version": 2,
+  "title": "Sound sketches",
+  "elements": [
+    {
+      "id": 1,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 48.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            65.0,
+            30.0
+          ],
+          "text": "Sound sketches"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "color": [
+        96,
+        166,
+        214
+      ],
+      "compact": false,
+      "font_size": 24.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            67.0,
+            91.0
+          ],
+          "text": "a notebook for signals, motion & feedback"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 38.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            70.0,
+            180.0
+          ],
+          "text": "Audio + modulation"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            80.0,
+            320.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "OSC\n220 Hz\nSAW"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            310.0,
+            320.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "LPF\n800 Hz\nQ 0.7"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            540.0,
+            320.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "OUT\nGAIN 0.3"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            310.0,
+            500.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "LFO\n0.3 Hz\nSINE"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 9,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 6,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 10,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 650.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": "Cutoff"
+          }
+        }
+      }
+    },
+    {
+      "id": 11,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            80.0,
+            500.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "OSC\nFREQ 70\nAMP 0.2"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 110.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 11,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 6,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 13,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": -70.0,
+      "amount": 1500.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 11,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": "Cutoff"
+          }
+        }
+      }
+    },
+    {
+      "id": 14,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 65.0,
+      "amount": 0.4,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": "Resonance"
+          }
+        }
+      }
+    },
+    {
+      "id": 15,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": -110.0,
+      "amount": 35.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 11,
+            "output": "Main",
+            "parameter": "Frequency"
+          }
+        }
+      }
+    },
+    {
+      "id": 16,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 23.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            430.0,
+            570.0
+          ],
+          "text": "one output, many destinations"
+        }
+      }
+    },
+    {
+      "id": 17,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 38.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            830.0,
+            180.0
+          ],
+          "text": "Noise + motion"
+        }
+      }
+    },
+    {
+      "id": 18,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            840.0,
+            320.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "NOISE\nAMP 0.25"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1060.0,
+            320.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "BPF\n1200 Hz\nQ 3"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1280.0,
+            320.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "VCA\nGAIN 0"
+        }
+      }
+    },
+    {
+      "id": 21,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1280.0,
+            500.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "CLOCK\n3 Hz"
+        }
+      }
+    },
+    {
+      "id": 22,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1500.0,
+            320.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "OUT\nGAIN 0.25"
+        }
+      }
+    },
+    {
+      "id": 23,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 18,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 19,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 24,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 19,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 20,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 25,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 20,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 22,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 26,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1530.0,
+            590.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "ADSR\nA 5 ms\nD 90 ms\nS 0.2\nR 80 ms"
+        }
+      }
+    },
+    {
+      "id": 27,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 21,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 26,
+            "output": "Main",
+            "parameter": "Gate"
+          }
+        }
+      }
+    },
+    {
+      "id": 28,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 70.0,
+      "amount": 0.5,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 26,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 20,
+            "output": "Main",
+            "parameter": "Amplitude"
+          }
+        }
+      }
+    },
+    {
+      "id": 29,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 24.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            1000.0,
+            590.0
+          ],
+          "text": "clock / gate / gain"
+        }
+      }
+    },
+    {
+      "id": 30,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 38.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            70.0,
+            710.0
+          ],
+          "text": "Feedback study"
+        }
+      }
+    },
+    {
+      "id": 31,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            80.0,
+            850.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "OSC\n110 Hz\nSINE"
+        }
+      }
+    },
+    {
+      "id": 32,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            310.0,
+            850.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "DELAY\nTIME 120 ms\nMIX 0.65"
+        }
+      }
+    },
+    {
+      "id": 33,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            540.0,
+            850.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "LPF\n1700 Hz\nQ 0.7"
+        }
+      }
+    },
+    {
+      "id": 34,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            770.0,
+            850.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "OUT\nGAIN 0.25"
+        }
+      }
+    },
+    {
+      "id": 35,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 31,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 32,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 36,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 32,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 33,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 37,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 33,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 34,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 38,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": -170.0,
+      "amount": 0.65,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 33,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 32,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 39,
+      "color": [
+        219,
+        134,
+        130
+      ],
+      "compact": false,
+      "font_size": 24.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            320.0,
+            1040.0
+          ],
+          "text": "return through the filter"
+        }
+      }
+    },
+    {
+      "id": 40,
+      "color": [
+        145,
+        145,
+        145
+      ],
+      "compact": false,
+      "font_size": 22.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            195.0,
+            1090.0
+          ],
+          "text": "double-click the return to change its amount"
+        }
+      }
+    },
+    {
+      "id": 41,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 38.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            1060.0,
+            710.0
+          ],
+          "text": "Stepped movement"
+        }
+      }
+    },
+    {
+      "id": 42,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1060.0,
+            850.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "NOISE\nAMP 0.9"
+        }
+      }
+    },
+    {
+      "id": 43,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1280.0,
+            850.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "HOLD\nRATE 4 Hz"
+        }
+      }
+    },
+    {
+      "id": 44,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1500.0,
+            850.0
+          ],
+          "size": [
+            134.0,
+            62.0
+          ],
+          "text": "SLEW\nTIME 120 ms"
+        }
+      }
+    },
+    {
+      "id": 45,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 42,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 43,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 46,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 43,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 44,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 47,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 140.0,
+      "amount": 800.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 44,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 19,
+            "output": "Main",
+            "parameter": "Cutoff"
+          }
+        }
+      }
+    },
+    {
+      "id": 48,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 24.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            1090.0,
+            1010.0
+          ],
+          "text": "smooth the jumps, then move the cutoff"
+        }
+      }
+    },
+    {
+      "id": 49,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 25.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            70.0,
+            1250.0
+          ],
+          "text": "White: signal      Green dashes: parameter input      Blue: parameters"
+        }
+      }
+    },
+    {
+      "id": 50,
+      "color": [
+        145,
+        145,
+        145
+      ],
+      "compact": false,
+      "font_size": 25.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "drawing": {
+        "Text": {
+          "position": [
+            70.0,
+            1300.0
+          ],
+          "text": "Draw any loop. Add a delay for time, a filter for tone, a VCA for movement."
+        }
+      }
+    }
+  ],
+  "next_id": 51
+}

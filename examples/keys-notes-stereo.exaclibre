@@ -1,0 +1,855 @@
+{
+  "version": 2,
+  "title": "Keys, notes & stereo",
+  "elements": [
+    {
+      "id": 1,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 40.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Text": {
+          "position": [
+            60.0,
+            35.0
+          ],
+          "text": "Keys, notes & stereo"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 21.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Text": {
+          "position": [
+            60.0,
+            95.0
+          ],
+          "text": "Press Play. The roll plays on the right; select KEYBOARD and play A W S E D F T G Y H U J K on the left."
+        }
+      }
+    },
+    {
+      "id": 3,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            60.0,
+            190.0
+          ],
+          "size": [
+            490.0,
+            210.0
+          ],
+          "text": "KEYBOARD\nROOT 48\nVELOCITY 0.8"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Semitones"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            675.0,
+            230.0
+          ],
+          "size": [
+            150.0,
+            85.0
+          ],
+          "text": "TRANSPOSE\nSEMITONES 12"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Frequency"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            920.0,
+            210.0
+          ],
+          "size": [
+            130.0,
+            80.0
+          ],
+          "text": "OSC\nGAIN 0.2"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Gate"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1140.0,
+            210.0
+          ],
+          "size": [
+            130.0,
+            80.0
+          ],
+          "text": "LPG\nRELEASE 0.15"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1360.0,
+            170.0
+          ],
+          "size": [
+            290.0,
+            130.0
+          ],
+          "text": "PAN\nPAN -0.7"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Frequency"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            60.0,
+            545.0
+          ],
+          "size": [
+            650.0,
+            370.0
+          ],
+          "text": "PIANO ROLL\nRATE 4\nLENGTH 16\nROOT 48"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Frequency"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            825.0,
+            690.0
+          ],
+          "size": [
+            130.0,
+            80.0
+          ],
+          "text": "OSC\nGAIN 0.18"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Gate"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1040.0,
+            690.0
+          ],
+          "size": [
+            130.0,
+            80.0
+          ],
+          "text": "LPG\nRELEASE 0.1"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1220.0,
+            690.0
+          ],
+          "size": [
+            150.0,
+            80.0
+          ],
+          "text": "COMPRESSOR\nTHRESHOLD 0.15\nRATIO 3"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1430.0,
+            640.0
+          ],
+          "size": [
+            290.0,
+            130.0
+          ],
+          "text": "PAN\nPAN 0.7"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1810.0,
+            420.0
+          ],
+          "size": [
+            130.0,
+            100.0
+          ],
+          "text": "OUT"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 15,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Replace",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": "Frequency"
+          }
+        }
+      }
+    },
+    {
+      "id": 16,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Gate",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 6,
+            "output": "Main",
+            "parameter": "Gate"
+          }
+        }
+      }
+    },
+    {
+      "id": 17,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 6,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 18,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 6,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 19,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 13,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 20,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Replace",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 8,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 9,
+            "output": "Main",
+            "parameter": "Frequency"
+          }
+        }
+      }
+    },
+    {
+      "id": 21,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 8,
+            "output": "Gate",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 10,
+            "output": "Main",
+            "parameter": "Gate"
+          }
+        }
+      }
+    },
+    {
+      "id": 22,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 9,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 10,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 23,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 10,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 11,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 24,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 11,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 12,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 25,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 12,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 13,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    }
+  ],
+  "next_id": 26
+}

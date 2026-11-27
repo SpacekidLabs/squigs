@@ -1,0 +1,226 @@
+{
+  "version": 2,
+  "title": "Anything into sound",
+  "elements": [
+    {
+      "id": 1,
+      "color": [
+        96,
+        166,
+        214
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Text": {
+          "position": [
+            80.0,
+            45.0
+          ],
+          "text": "Text → speech. Drop an image, WAV, or any file to explore more."
+        }
+      }
+    },
+    {
+      "id": 2,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            80.0,
+            180.0
+          ],
+          "size": [
+            280.0,
+            180.0
+          ],
+          "text": "TEXT\nHello, this is Squigs. Turn your ideas into sound."
+        }
+      }
+    },
+    {
+      "id": 3,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Frequency",
+        "Speed"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            460.0,
+            220.0
+          ],
+          "size": [
+            170.0,
+            100.0
+          ],
+          "text": "TTS\nLOOP 1"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            770.0,
+            220.0
+          ],
+          "size": [
+            130.0,
+            100.0
+          ],
+          "text": "OUT"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Speech",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 2,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 6,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 7,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Text": {
+          "position": [
+            80.0,
+            450.0
+          ],
+          "text": "Play to hear local speech. Double-click TEXT to edit the words.\nClick a blue + to expose controls; ⌘-drag blue boxes to move them.\nDouble-click a cable to inspect its interpretation."
+        }
+      }
+    }
+  ],
+  "next_id": 8
+}

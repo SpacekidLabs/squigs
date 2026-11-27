@@ -1,0 +1,698 @@
+{
+  "version": 2,
+  "title": "Pictures, words & feedback",
+  "elements": [
+    {
+      "id": 1,
+      "color": [
+        150,
+        208,
+        185
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Text": {
+          "position": [
+            70.0,
+            40.0
+          ],
+          "text": "Pictures, words & feedback"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Text": {
+          "position": [
+            70.0,
+            90.0
+          ],
+          "text": "Press Play. The picture changes the pitch; the sound brightens the picture.\nWords mutate and turn the picture. Freeze holds a medium; Restart restores the seeds."
+        }
+      }
+    },
+    {
+      "id": 3,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Feedback",
+        "Freeze",
+        "FrameRate"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            70.0,
+            320.0
+          ],
+          "size": [
+            330.0,
+            310.0
+          ],
+          "text": "PICTURE\nFRAMERATE 12\nFEEDBACK 0.75\nROTATE 2\nSHIFTX 0.015\nBRIGHTNESS -0.035\nSPEED 0.21"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "CharShift",
+        "Feedback",
+        "Freeze"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            580.0,
+            320.0
+          ],
+          "size": [
+            360.0,
+            240.0
+          ],
+          "text": "TEXT FX\npictures become sound / words bend light /\nFRAMERATE 4\nCHARSHIFT 1\nSCROLL 1\nFEEDBACK 0.8\nSPEED 0.13"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Freeze"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1100.0,
+            320.0
+          ],
+          "size": [
+            330.0,
+            300.0
+          ],
+          "text": "TEXT FX\nFRAMERATE 8\nSPEED 0.2"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Feedback"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1100.0,
+            800.0
+          ],
+          "size": [
+            330.0,
+            270.0
+          ],
+          "text": "PICTURE\nFRAMERATE 8\nFEEDBACK 0.4\nROTATE 3"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Frequency"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            70.0,
+            820.0
+          ],
+          "size": [
+            160.0,
+            100.0
+          ],
+          "text": "OSC\nFREQ 220\nGAIN 0.12\nSINE"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            370.0,
+            820.0
+          ],
+          "size": [
+            170.0,
+            100.0
+          ],
+          "text": "FOLLOWER\nATTACK 30 ms\nRELEASE 180 ms\nGAIN 1"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            720.0,
+            820.0
+          ],
+          "size": [
+            150.0,
+            100.0
+          ],
+          "text": "OUT\nGAIN 0.7"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 660.0,
+      "offset": 110.0,
+      "mapping": "Replace",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": "Frequency"
+          }
+        }
+      }
+    },
+    {
+      "id": 11,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 170.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 9,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 12,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 8,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 13,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 0.8,
+      "offset": -0.035,
+      "mapping": "Replace",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 8,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": "Brightness"
+          }
+        }
+      }
+    },
+    {
+      "id": 14,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 12.0,
+      "offset": -4.0,
+      "mapping": "Replace",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": "Rotate"
+          }
+        }
+      }
+    },
+    {
+      "id": 15,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 0.35,
+      "offset": 0.0,
+      "mapping": "Replace",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Blue",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": "Scramble"
+          }
+        }
+      }
+    },
+    {
+      "id": 16,
+      "color": [
+        181,
+        166,
+        229
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": -400.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Media",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 17,
+      "color": [
+        181,
+        166,
+        229
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": -100.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Media",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 6,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 18,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 4.0,
+      "offset": 1.0,
+      "mapping": "Replace",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 6,
+            "output": "Red",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": "FrameRate"
+          }
+        }
+      }
+    },
+    {
+      "id": 19,
+      "color": [
+        181,
+        166,
+        229
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Text": {
+          "position": [
+            70.0,
+            660.0
+          ],
+          "text": "Light to sound and back"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "color": [
+        181,
+        166,
+        229
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Text": {
+          "position": [
+            580.0,
+            600.0
+          ],
+          "text": "Characters turn the picture; blue scrambles the words"
+        }
+      }
+    },
+    {
+      "id": 21,
+      "color": [
+        181,
+        166,
+        229
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Text": {
+          "position": [
+            1100.0,
+            660.0
+          ],
+          "text": "Picture to text to colored pattern"
+        }
+      }
+    }
+  ],
+  "next_id": 22
+}

@@ -1,0 +1,6715 @@
+mod controls;
+mod instruments;
+mod library;
+mod resonator;
+use eframe::egui::{
+    self, Align2, Color32, FontFamily, FontId, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
+};
+use exaclibre::{
+    audio::Audio,
+    catalog,
+    graph::Graph,
+    model::{
+        Drawing, Element, Endpoint, Id, Mapping, Point, Project, Timing, CONTROL, INK, LILAC, MINT,
+        PARAMETER,
+    },
+    parser::{self, Kind, Output, Param, Wave},
+    project::{self, History},
+    recording::Recording,
+};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::atomic::Ordering,
+};
+
+const BG: Color32 = Color32::from_rgb(17, 17, 18);
+const PANEL: Color32 = Color32::from_rgb(32, 33, 41);
+const MUTED: Color32 = Color32::from_rgb(133, 138, 157);
+const ACCENT: Color32 = Color32::from_rgb(185, 172, 242);
+const CHROME: Color32 = Color32::from_rgb(23, 26, 29);
+const BORDER: Color32 = Color32::from_rgb(43, 47, 52);
+const TITLEBAR_HEIGHT: f32 = 38.0;
+const RAIL_WIDTH: f32 = 76.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum SidebarTab {
+    Modules,
+    Library,
+    Projects,
+    Settings,
+}
+
+impl SidebarTab {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Modules => "Modules",
+            Self::Library => "Library",
+            Self::Projects => "Projects",
+            Self::Settings => "Settings",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tool {
+    Select,
+    Hand,
+    Rectangle,
+    Arrow,
+    Text,
+    Pencil,
+    Line,
+}
+impl Tool {
+    fn hint(self) -> &'static str {
+        match self {
+            Self::Select => "Drag to move · double-click to edit · Shift to select more",
+            Self::Hand => "Drag to explore · scroll to pan · ⌘/Ctrl + scroll to zoom",
+            Self::Rectangle => "Draw a box, then give it a name. Try OSC, LPF, or OUT.",
+            Self::Arrow => "Drag a module output to a body input or a blue parameter box",
+            Self::Text => "Click a box to name it, or click anywhere to leave a note",
+            Self::Pencil => "Sketch freely. Some ideas don’t need to make a sound.",
+            Self::Line => "Drag to draw a line · just a line, just an idea",
+        }
+    }
+}
+
+enum Gesture {
+    Resonator {
+        id: Id,
+        index: usize,
+        origin: Pos2,
+        original: exaclibre::resonator::Mode,
+        decay: bool,
+        before: Project,
+    },
+    Keys,
+    Roll {
+        id: Id,
+        index: usize,
+        mode: u8,
+        origin: Pos2,
+        original: exaclibre::instruments::Note,
+        before: Project,
+    },
+    Visual {
+        id: Id,
+        parameter: Param,
+        before: Project,
+    },
+    ParameterMove {
+        id: Id,
+        parameter: Param,
+        start: Point,
+        before: Project,
+    },
+    Parameter {
+        id: Id,
+        parameter: Param,
+        previous: Pos2,
+        value: f32,
+        before: Project,
+    },
+    Pattern {
+        id: Id,
+        fill: Option<bool>,
+        previous: Pos2,
+        before: Project,
+    },
+    Rewire {
+        id: Id,
+        source: bool,
+        before: Project,
+    },
+    Move {
+        start: Point,
+        before: Project,
+    },
+    Bend {
+        id: Id,
+        start: Point,
+        before: Project,
+    },
+    Resize {
+        id: Id,
+        start: Point,
+        before: Project,
+    },
+    Draw {
+        start: Point,
+        current: Point,
+        points: Vec<Point>,
+        from: Option<(Id, Output)>,
+    },
+    Marquee {
+        start: Point,
+        current: Point,
+        additive: bool,
+    },
+    Pan {
+        start: Pos2,
+        pan: Vec2,
+    },
+}
+
+enum InlineTarget {
+    Parameter(Param),
+    Step(usize),
+}
+struct InlineEdit {
+    id: Id,
+    target: InlineTarget,
+    text: String,
+    before: Project,
+    focus: bool,
+}
+
+pub struct Editor {
+    library: library::Library,
+    media_worker: exaclibre::speech::Worker,
+    imports_pending: usize,
+    pending_speech: HashSet<u64>,
+    speech_cache: HashMap<u64, Result<std::sync::Arc<exaclibre::media::Prepared>, String>>,
+    media_textures: HashMap<u64, egui::TextureHandle>,
+    live_previews: HashMap<Id, (exaclibre::live_media::Frame, Option<egui::TextureHandle>)>,
+    parameter_menu: Option<Id>,
+    keyboard_keys: Vec<Key>,
+    context: egui::Context,
+    project: Project,
+    saved: Project,
+    path: Option<PathBuf>,
+    history: History,
+    graph: Graph,
+    audio: Option<Audio>,
+    audio_error: Option<String>,
+    playing: bool,
+    recording: Option<Recording>,
+    recording_started: f64,
+    gate_latch: bool,
+    selection: HashSet<Id>,
+    clipboard: Option<Project>,
+    tool: Tool,
+    color: [u8; 3],
+    zoom: f32,
+    pan: Vec2,
+    canvas: Rect,
+    fitted: bool,
+    gesture: Option<Gesture>,
+    press_origin: Option<Pos2>,
+    inspector: Option<Id>,
+    canvas_label: bool,
+    parameter_focus: Option<Param>,
+    inline_edit: Option<InlineEdit>,
+    edit_before: Option<Project>,
+    focus_text: bool,
+    grid: bool,
+    help: bool,
+    sidebar: Option<SidebarTab>,
+    sidebar_hidden: bool,
+    last_sidebar: SidebarTab,
+    logo: egui::TextureHandle,
+    window_title: String,
+    module_query: String,
+    reference_tab: usize,
+    message: String,
+    message_time: f64,
+    confirm: Option<PendingAction>,
+}
+
+#[derive(Clone, Copy)]
+enum PendingAction {
+    New,
+    Open,
+    Example,
+    Planning,
+    Sequencing,
+    Media,
+    Instruments,
+    Samples,
+    Resonators,
+    LiveMedia,
+    Close,
+}
+
+impl Editor {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        {
+            let mut editor = Self::create(cc.egui_ctx.clone(), true);
+            editor.restore_session();
+            editor
+        }
+    }
+
+    pub fn open_initial(&mut self, path: &std::path::Path) -> Result<(), String> {
+        self.project = project::load(path)?;
+        self.saved = self.project.clone();
+        self.path = Some(path.to_owned());
+        self.selection.clear();
+        self.fitted = false;
+        self.sync_graph();
+        Ok(())
+    }
+
+    fn create(ctx: egui::Context, enable_audio: bool) -> Self {
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert(
+            "Caveat".into(),
+            egui::FontData::from_static(include_bytes!("../assets/Caveat.ttf")).into(),
+        );
+        fonts
+            .families
+            .insert(FontFamily::Name("sketch".into()), vec!["Caveat".into()]);
+        ctx.set_fonts(fonts);
+        let mut style = (*ctx.style()).clone();
+        style.visuals = egui::Visuals::dark();
+        style.visuals.panel_fill = BG;
+        style.visuals.window_fill = PANEL;
+        style.visuals.extreme_bg_color = Color32::from_rgb(25, 26, 33);
+        style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(43, 44, 55);
+        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(56, 55, 73);
+        style.visuals.widgets.active.bg_fill = Color32::from_rgb(73, 65, 101);
+        style.visuals.selection.bg_fill = Color32::from_rgb(78, 66, 110);
+        style.visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+        style.visuals.window_corner_radius = 14.into();
+        style.visuals.window_stroke = Stroke::new(1.0, Color32::from_rgb(48, 51, 62));
+        for widget in [
+            &mut style.visuals.widgets.inactive,
+            &mut style.visuals.widgets.hovered,
+            &mut style.visuals.widgets.active,
+            &mut style.visuals.widgets.noninteractive,
+        ] {
+            widget.corner_radius = 8.into();
+        }
+        style.animation_time = 0.15;
+        style.spacing.item_spacing = Vec2::new(10.0, 8.0);
+        style.spacing.button_padding = Vec2::new(9.0, 6.0);
+        style.spacing.interact_size.y = 30.0;
+        style.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(36, 39, 46);
+        style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
+        style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT.gamma_multiply(0.6));
+        ctx.set_style(style);
+        let icon =
+            eframe::icon_data::from_png_bytes(include_bytes!("../assets/Squigs-titlebar.png"))
+                .expect("bundled title bar icon");
+        let logo = ctx.load_texture(
+            "Squigs",
+            egui::ColorImage::from_rgba_unmultiplied(
+                [icon.width as usize, icon.height as usize],
+                &icon.rgba,
+            ),
+            egui::TextureOptions::LINEAR,
+        );
+        let project = Project::sequencing_board();
+        let graph = Graph::from_project(&project);
+        let (audio, audio_error) = if !enable_audio {
+            (None, None)
+        } else {
+            match Audio::open() {
+                Ok(a) => {
+                    a.update(&graph);
+                    (Some(a), None)
+                }
+                Err(e) => (None, Some(e)),
+            }
+        };
+        Self {
+            media_worker: exaclibre::speech::Worker::default(),
+            imports_pending: 0,
+            pending_speech: HashSet::new(),
+            speech_cache: HashMap::new(),
+            media_textures: HashMap::new(),
+            live_previews: HashMap::new(),
+            parameter_menu: None,
+            keyboard_keys: vec![],
+            library: library::Library::default(),
+            context: ctx,
+            saved: project.clone(),
+            project,
+            path: None,
+            history: History::default(),
+            graph,
+            audio,
+            audio_error,
+            playing: false,
+            recording: None,
+            recording_started: 0.0,
+            gate_latch: false,
+            selection: HashSet::new(),
+            clipboard: None,
+            tool: Tool::Select,
+            color: INK,
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+            canvas: Rect::NOTHING,
+            fitted: false,
+            gesture: None,
+            press_origin: None,
+            inspector: None,
+            canvas_label: false,
+            parameter_focus: None,
+            inline_edit: None,
+            edit_before: None,
+            focus_text: false,
+            grid: false,
+            help: false,
+            sidebar: None,
+            sidebar_hidden: false,
+            last_sidebar: SidebarTab::Modules,
+            logo,
+            window_title: String::new(),
+            module_query: String::new(),
+            reference_tab: 0,
+            message: String::new(),
+            message_time: 0.0,
+            confirm: None,
+        }
+    }
+
+    fn screen(&self, p: Point) -> Pos2 {
+        self.canvas.min + self.pan + Vec2::new(p[0], p[1]) * self.zoom
+    }
+    fn world(&self, p: Pos2) -> Point {
+        let p = (p - self.canvas.min - self.pan) / self.zoom;
+        [p.x, p.y]
+    }
+    fn dirty(&self) -> bool {
+        self.project != self.saved
+    }
+    fn notify(&mut self, ctx: &egui::Context, text: impl Into<String>) {
+        self.message = text.into();
+        self.message_time = ctx.input(|i| i.time);
+    }
+    fn commit_edit(&mut self) {
+        if let Some(Element {
+            drawing: Drawing::Rectangle { text, size, .. },
+            ..
+        }) = self.inspector.and_then(|id| self.project.element_mut(id))
+        {
+            if let Some(m) = parser::parse(text) {
+                if matches!(
+                    m.kind,
+                    Kind::Steps
+                        | Kind::Curve
+                        | Kind::Modal
+                        | Kind::Scope
+                        | Kind::Adsr
+                        | Kind::Mix
+                        | Kind::Keyboard
+                        | Kind::PianoRoll
+                        | Kind::Pan
+                ) {
+                    let wanted = module_size(m.kind);
+                    size[0] = size[0].max(wanted[0]);
+                    size[1] = size[1].max(wanted[1]);
+                }
+            }
+        }
+        if let Some(before) = self.edit_before.take() {
+            self.history.record(before, &self.project);
+        }
+    }
+    fn close_inspector(&mut self) {
+        self.commit_edit();
+        self.inspector = None;
+        self.canvas_label = false;
+    }
+    fn inspect(&mut self, id: Id) {
+        self.parameter_focus = None;
+        if self.inspector == Some(id) {
+            return;
+        }
+        self.close_inspector();
+        self.edit_before = Some(self.project.clone());
+        self.inspector = Some(id);
+        self.focus_text = true;
+        self.selection.clear();
+        self.selection.insert(id);
+    }
+    fn edit_label(&mut self, id: Id) {
+        self.inspect(id);
+        self.canvas_label = self
+            .project
+            .element(id)
+            .is_some_and(|e| matches!(e.drawing, Drawing::Rectangle { .. } | Drawing::Text { .. }));
+    }
+    fn poll_media(&mut self, ctx: &egui::Context) {
+        while let Ok(reply) = self.media_worker.replies.try_recv() {
+            match reply {
+                exaclibre::speech::Reply::Imported(result, point, target) => {
+                    self.imports_pending = self.imports_pending.saturating_sub(1);
+                    match result {
+                        Ok(asset) => self.add_asset_to(asset, point, target, ctx),
+                        Err(error) => self.notify(ctx, format!("Import: {error}")),
+                    }
+                }
+                exaclibre::speech::Reply::Spoken(key, result) => {
+                    self.pending_speech.remove(&key);
+                    if let Err(error) = &result {
+                        self.notify(ctx, format!("Speech: {error}"));
+                    }
+
+                    self.speech_cache.insert(key, result);
+                }
+            }
+        }
+        let dropped = ctx.input(|i| i.raw.dropped_files.clone());
+        let point = self.world(
+            ctx.input(|i| i.pointer.hover_pos())
+                .filter(|p| self.canvas.contains(*p))
+                .unwrap_or(self.canvas.center()),
+        );
+        for (i, file) in dropped.into_iter().enumerate() {
+            let point = [point[0] + i as f32 * 28.0, point[1] + i as f32 * 28.0];
+            if let Some(path) = file.path {
+                self.queue_import(path, point, ctx);
+            } else if let Some(bytes) = file.bytes {
+                match exaclibre::media::Asset::from_bytes(file.name, String::new(), bytes.to_vec())
+                {
+                    Ok(asset) => self.add_asset(asset, point, ctx),
+                    Err(error) => self.notify(ctx, error),
+                }
+            }
+        }
+        for node in &self.graph.nodes {
+            if !exaclibre::live_media::is_live(node.module.kind) {
+                continue;
+            }
+            let mut latest = None;
+            if let Some(monitor) = self.audio.as_ref().and_then(|a| a.monitor(node.id)) {
+                if let Some(queue) = &monitor.media {
+                    while let Some(frame) = queue.pop() {
+                        latest = Some(frame);
+                    }
+                }
+            }
+            if latest.is_none() && !self.live_previews.contains_key(&node.id) {
+                latest = exaclibre::live_media::Frame::from_module(&node.module).map(|f| *f);
+            }
+            if let Some(frame) = latest {
+                let entry = self
+                    .live_previews
+                    .entry(node.id)
+                    .or_insert_with(|| (frame.clone(), None));
+                if frame.image {
+                    let pixels = frame.cells[..frame.len]
+                        .iter()
+                        .map(|&c| {
+                            let [r, g, b] = exaclibre::live_media::rgb(c);
+                            Color32::from_rgb(r, g, b)
+                        })
+                        .collect();
+                    let image = egui::ColorImage {
+                        size: [frame.width, frame.height],
+                        pixels,
+                    };
+                    if let Some(texture) = &mut entry.1 {
+                        texture.set(image, egui::TextureOptions::NEAREST);
+                    } else {
+                        entry.1 = Some(ctx.load_texture(
+                            format!("live-{}", node.id),
+                            image,
+                            egui::TextureOptions::NEAREST,
+                        ));
+                    }
+                } else {
+                    entry.1 = None;
+                }
+                entry.0 = frame;
+            }
+        }
+        self.live_previews.retain(|id, _| {
+            self.graph
+                .nodes
+                .iter()
+                .any(|n| n.id == *id && exaclibre::live_media::is_live(n.module.kind))
+        });
+        // Textures belong to the UI. Embedded assets are immutable and shared by history.
+        for e in &self.project.elements {
+            if let Some(data) = e.asset.as_ref().and_then(|a| a.prepared.as_ref()) {
+                if let exaclibre::media::Content::Image {
+                    rgba,
+                    width,
+                    height,
+                } = &data.content
+                {
+                    self.media_textures.entry(data.key).or_insert_with(|| {
+                        ctx.load_texture(
+                            format!("asset-{}", data.key),
+                            egui::ColorImage::from_rgba_unmultiplied(
+                                [*width as usize, *height as usize],
+                                rgba,
+                            ),
+                            egui::TextureOptions::LINEAR,
+                        )
+                    });
+                }
+            }
+        }
+        self.media_textures.retain(|key, _| {
+            self.project.elements.iter().any(|e| {
+                e.asset
+                    .as_ref()
+                    .and_then(|a| a.prepared.as_ref())
+                    .is_some_and(|d| d.key == *key)
+            })
+        });
+        if self.imports_pending > 0 || !self.pending_speech.is_empty() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+    }
+    fn queue_import(&mut self, path: PathBuf, point: Point, ctx: &egui::Context) {
+        match self
+            .media_worker
+            .jobs
+            .try_send(exaclibre::speech::Job::Import(
+                path,
+                point,
+                self.audio_drop_target(point),
+            )) {
+            Ok(()) => {
+                self.imports_pending += 1;
+                self.notify(ctx, "Importing file…");
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+            Err(_) => self.notify(
+                ctx,
+                "Import queue is full. Try again when the current files finish.",
+            ),
+        }
+    }
+    fn audio_drop_target(&self, point: Point) -> Option<Id> {
+        let pos = self.screen(point);
+        self.project
+            .elements
+            .iter()
+            .rev()
+            .find(|e| {
+                self.bounds(e).is_some_and(|r| r.contains(pos))
+                    && e.module().is_some_and(|m| {
+                        matches!(
+                            m.kind,
+                            Kind::AudioFile
+                                | Kind::Sampler
+                                | Kind::Granular
+                                | Kind::Picture
+                                | Kind::TextFx
+                        )
+                    })
+            })
+            .map(|e| e.id)
+    }
+    fn add_asset(&mut self, asset: exaclibre::media::Asset, point: Point, ctx: &egui::Context) {
+        self.add_asset_to(asset, point, self.audio_drop_target(point), ctx);
+    }
+    fn add_asset_to(
+        &mut self,
+        asset: exaclibre::media::Asset,
+        point: Point,
+        target: Option<Id>,
+        ctx: &egui::Context,
+    ) {
+        let target = target.filter(|&id| {
+            self.project
+                .element(id)
+                .and_then(|e| e.module())
+                .is_some_and(|m| {
+                    matches!(
+                        m.kind,
+                        Kind::AudioFile
+                            | Kind::Sampler
+                            | Kind::Granular
+                            | Kind::Picture
+                            | Kind::TextFx
+                    )
+                })
+        });
+        if let Some(kind) = target
+            .and_then(|id| self.project.element(id))
+            .and_then(|e| e.module())
+            .map(|m| m.kind)
+        {
+            let data_type = asset.prepared.as_ref().map(|d| d.data_type());
+            let accepts = if exaclibre::live_media::is_live(kind) {
+                matches!(
+                    data_type,
+                    Some(exaclibre::media::DataType::Image | exaclibre::media::DataType::Text)
+                )
+            } else {
+                data_type == Some(exaclibre::media::DataType::Audio)
+            };
+            if !accepts {
+                self.notify(
+                    ctx,
+                    if exaclibre::live_media::is_live(kind) {
+                        "Drop a picture or UTF-8 text file here."
+                    } else {
+                        "Drop an audio file here to replace the sample."
+                    },
+                );
+                return;
+            }
+        }
+
+        let total: usize = self
+            .project
+            .elements
+            .iter()
+            .filter(|e| Some(e.id) != target)
+            .filter_map(|e| e.asset.as_ref())
+            .map(|a| a.bytes.len())
+            .sum();
+        if total + asset.bytes.len() > 256 * 1024 * 1024 {
+            self.notify(
+                ctx,
+                "This sketch has reached the 256 MB embedded source limit.",
+            );
+            return;
+        }
+        self.close_inspector();
+        let before = self.project.clone();
+        if let Some(id) = target {
+            self.project.element_mut(id).unwrap().asset = Some(asset);
+            self.selection = [id].into_iter().collect();
+            self.history.record(before, &self.project);
+            self.notify(ctx, "Source replaced · connections and controls kept · Undo restores the previous source");
+            return;
+        }
+        let kind = asset.prepared.as_ref().map(|d| d.data_type());
+        let label = match kind {
+            Some(exaclibre::media::DataType::Audio) => "AUDIO FILE",
+            Some(exaclibre::media::DataType::Image) => "PICTURE",
+            Some(exaclibre::media::DataType::Text) => "TEXT FX",
+            _ => "BINARY FILE",
+        };
+        let live_kind = match kind {
+            Some(exaclibre::media::DataType::Image) => Some(Kind::Picture),
+            Some(exaclibre::media::DataType::Text) => Some(Kind::TextFx),
+            _ => None,
+        };
+        let id = self.project.add(
+            Drawing::Rectangle {
+                position: point,
+                size: live_kind.map(module_size).unwrap_or([280.0, 190.0]),
+                text: if label == "AUDIO FILE" {
+                    "AUDIO FILE\nLOOP 0".into()
+                } else {
+                    label.into()
+                },
+            },
+            self.color,
+        );
+        let notice = asset.prepared.as_ref().and_then(|d| d.notice.clone());
+        let e = self.project.element_mut(id).unwrap();
+        e.asset = Some(asset);
+        e.compact = true;
+        e.exposed = Some(if live_kind.is_some() {
+            vec![Param::Feedback, Param::Freeze, Param::FrameRate]
+        } else {
+            vec![]
+        });
+        self.selection = [id].into_iter().collect();
+        self.history.record(before, &self.project);
+        self.notify(
+            ctx,
+            notice
+                .unwrap_or_else(|| "File imported · connect an output or click the blue +".into()),
+        );
+    }
+    fn plus_hit(&self, point: Point) -> Option<Id> {
+        let pos = self.screen(point);
+        self.project.elements.iter().rev().find_map(|e| {
+            if !matches!(e.drawing, Drawing::Rectangle { .. }) {
+                return None;
+            }
+            e.module()?;
+            Rect::from_center_size(self.plus_position(e)?, Vec2::splat(20.0 * self.zoom))
+                .contains(pos)
+                .then_some(e.id)
+        })
+    }
+    fn ghost_rect(&self, id: Id, param: Param) -> Option<Rect> {
+        self.project
+            .ghost_parameter_bounds(id, param)
+            .map(|(position, size)| {
+                Rect::from_min_size(self.screen(position), Vec2::from(size) * self.zoom)
+            })
+    }
+    fn toggle_parameter(&mut self, id: Id, param: Param) {
+        let Some(module) = self.project.element(id).and_then(|e| e.module()) else {
+            return;
+        };
+        let before = self.project.clone();
+        let e = self.project.element_mut(id).unwrap();
+        let visible = e
+            .exposed
+            .get_or_insert_with(|| module.kind.parameters().to_vec());
+        if visible.contains(&param) {
+            visible.retain(|p| *p != param);
+        } else {
+            visible.push(param);
+        }
+        e.parameter_offsets.clear();
+        self.history.record(before, &self.project);
+    }
+    fn ghost_hit(&self, point: Point) -> Option<(Id, Param)> {
+        let id = self.parameter_menu?;
+        let module = self.project.element(id)?.module()?;
+        let pos = self.screen(point);
+        module
+            .kind
+            .parameters()
+            .iter()
+            .find(|&&param| self.ghost_rect(id, param).is_some_and(|r| r.contains(pos)))
+            .map(|&param| (id, param))
+    }
+    fn paint_live_media(&self, p: &egui::Painter, e: &Element, r: Rect, m: &parser::Module) {
+        let p = p.with_clip_rect(r.shrink(6.0 * self.zoom));
+        p.text(
+            r.min + Vec2::new(12.0, 10.0) * self.zoom,
+            Align2::LEFT_TOP,
+            if m.kind == Kind::Picture {
+                "PICTURE"
+            } else {
+                "TEXT FX"
+            },
+            sketch_font(21.0 * self.zoom),
+            color(MINT),
+        );
+        if e.expanded_size.is_some() {
+            return;
+        }
+        let area = Rect::from_min_max(
+            r.min + Vec2::new(12.0, 42.0) * self.zoom,
+            r.max - Vec2::new(58.0, 28.0) * self.zoom,
+        );
+        if area.width() < 5.0 || area.height() < 5.0 {
+            return;
+        }
+        if let Some((frame, texture)) = self.live_previews.get(&e.id) {
+            if let Some(texture) = texture {
+                let scale =
+                    (area.width() / frame.width as f32).min(area.height() / frame.height as f32);
+                let dest = Rect::from_center_size(
+                    area.center(),
+                    Vec2::new(frame.width as f32, frame.height as f32) * scale,
+                );
+                p.image(
+                    texture.id(),
+                    dest,
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                if let Some(monitor) = self.audio.as_ref().and_then(|a| a.monitor(e.id)) {
+                    let at = Pos2::new(
+                        dest.left() + dest.width() * monitor.value(Output::Phase).clamp(0.0, 1.0),
+                        dest.top() + dest.height() * monitor.parameter(Param::Y).clamp(0.0, 1.0),
+                    );
+                    p.circle_stroke(at, 3.0 * self.zoom, Stroke::new(1.0, Color32::WHITE));
+                }
+            } else {
+                let text = if frame.len == 0 {
+                    "Type words or connect a picture / text source".to_owned()
+                } else {
+                    frame.text()
+                };
+                let galley = p.layout(
+                    text,
+                    FontId::monospace(14.0 * self.zoom),
+                    color(INK),
+                    area.width(),
+                );
+                p.with_clip_rect(area).galley(area.min, galley, color(INK));
+            }
+        }
+        p.text(
+            Pos2::new(area.left(), r.bottom() - 8.0 * self.zoom),
+            Align2::LEFT_BOTTOM,
+            "Live result · + for controls",
+            FontId::proportional(10.0 * self.zoom),
+            MUTED,
+        );
+    }
+    fn paint_media(&self, p: &egui::Painter, e: &Element, r: Rect) {
+        let Some(m) = e.module() else {
+            return;
+        };
+        if exaclibre::live_media::is_live(m.kind) {
+            self.paint_live_media(p, e, r, &m);
+            return;
+        }
+        let Some(data) = m.data.as_ref() else {
+            return;
+        };
+        let source_name = e.asset.as_ref().map(|a| a.name.as_str()).unwrap_or("Text");
+        let title = match m.kind {
+            Kind::Sampler => format!("SAMPLER · {source_name}"),
+            Kind::Granular => format!("GRANULAR · {source_name}"),
+            _ => source_name.to_string(),
+        };
+        let p = p.with_clip_rect(r.shrink(6.0 * self.zoom));
+        p.text(
+            r.left_top() + Vec2::new(12.0, 10.0) * self.zoom,
+            Align2::LEFT_TOP,
+            title,
+            sketch_font(21.0 * self.zoom),
+            color(INK),
+        );
+        if e.expanded_size.is_some() {
+            return;
+        }
+        let area = Rect::from_min_max(
+            r.min + Vec2::new(12.0, 42.0) * self.zoom,
+            r.max - Vec2::new(58.0, 12.0) * self.zoom,
+        );
+        if area.width() < 5.0 || area.height() < 5.0 {
+            return;
+        }
+        match &data.content {
+            exaclibre::media::Content::Image { width, height, .. } => {
+                if let Some(texture) = self.media_textures.get(&data.key) {
+                    let factor = (area.width() / *width as f32).min(area.height() / *height as f32);
+                    let dest = Rect::from_center_size(
+                        area.center(),
+                        Vec2::new(*width as f32, *height as f32) * factor,
+                    );
+                    p.image(
+                        texture.id(),
+                        dest,
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                }
+            }
+            exaclibre::media::Content::Audio { .. } => {
+                for (i, [lo, hi]) in data.waveform.iter().enumerate() {
+                    let x =
+                        area.left() + area.width() * i as f32 / data.waveform.len().max(1) as f32;
+                    p.line_segment(
+                        [
+                            Pos2::new(x, area.center().y - lo * area.height() * 0.45),
+                            Pos2::new(x, area.center().y - hi * area.height() * 0.45),
+                        ],
+                        Stroke::new(1.0, color(MINT)),
+                    );
+                }
+                if let Some(monitor) = self.audio.as_ref().and_then(|a| a.monitor(e.id)) {
+                    let x =
+                        area.left() + area.width() * monitor.value(Output::Phase).clamp(0.0, 1.0);
+                    p.line_segment(
+                        [Pos2::new(x, area.top()), Pos2::new(x, area.bottom())],
+                        Stroke::new(1.0, color(PARAMETER)),
+                    );
+                }
+            }
+            exaclibre::media::Content::Text { text, .. } => {
+                let preview: String = text.chars().take(400).collect();
+                let galley = p.layout(
+                    preview,
+                    FontId::proportional(13.0 * self.zoom),
+                    color(INK),
+                    area.width(),
+                );
+                p.with_clip_rect(area).galley(area.min, galley, color(INK));
+            }
+            exaclibre::media::Content::Bytes(bytes) => {
+                let preview = bytes
+                    .iter()
+                    .take(64)
+                    .enumerate()
+                    .map(|(i, b)| format!("{b:02X}{}", if i % 8 == 7 { "\n" } else { " " }))
+                    .collect::<String>();
+                let galley = p.layout(
+                    preview,
+                    FontId::monospace(11.0 * self.zoom),
+                    color(PARAMETER),
+                    area.width(),
+                );
+                p.with_clip_rect(area)
+                    .galley(area.min, galley, color(PARAMETER));
+            }
+        }
+    }
+
+    fn sync_graph(&mut self) {
+        let mut graph = Graph::from_project(&self.project);
+        for node in &mut graph.nodes {
+            if node.module.kind == Kind::Tts && !node.module.speech.is_empty() {
+                let key = exaclibre::media::fingerprint(node.module.speech.as_bytes());
+                if let Some(Ok(pcm)) = self.speech_cache.get(&key) {
+                    node.module.speech_pcm = Some(pcm.clone());
+                } else if self.speech_cache.len() + self.pending_speech.len() < 32
+                    && !self.speech_cache.contains_key(&key)
+                    && !self.pending_speech.contains(&key)
+                    && self
+                        .media_worker
+                        .jobs
+                        .try_send(exaclibre::speech::Job::Speak(
+                            key,
+                            node.module.speech.to_string(),
+                        ))
+                        .is_ok()
+                {
+                    self.pending_speech.insert(key);
+                }
+            }
+        }
+        if !self.pending_speech.is_empty() || self.imports_pending > 0 {
+            self.context
+                .request_repaint_after(std::time::Duration::from_millis(50));
+        }
+        if graph != self.graph {
+            if let Some(a) = &self.audio {
+                a.update(&graph);
+            }
+            self.graph = graph;
+        }
+        if let Some(a) = &self.audio {
+            a.collect();
+        }
+    }
+
+    fn titlebar(&mut self, ctx: &egui::Context) {
+        let name = if self.project.title.trim().is_empty() {
+            "Untitled sketch"
+        } else {
+            self.project.title.trim()
+        }
+        .to_owned();
+        let title = format!("{}{} — Squigs", name, if self.dirty() { " •" } else { "" });
+        if self.window_title != title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.window_title = title;
+        }
+        egui::TopBottomPanel::top("native-titlebar")
+            .exact_height(TITLEBAR_HEIGHT)
+            .frame(egui::Frame::new().fill(CHROME))
+            .show(ctx, |ui| {
+                let rect = ui.max_rect();
+                ui.painter().hline(
+                    rect.x_range(),
+                    rect.bottom() - 0.5,
+                    Stroke::new(1.0, BORDER),
+                );
+                // Leave the native traffic-light area entirely to AppKit.
+                if self.sidebar_hidden {
+                    let menu =
+                        Rect::from_min_size(rect.min + Vec2::new(88., 7.), Vec2::new(54., 28.));
+                    if ui
+                        .put(menu, egui::Button::new("Menu"))
+                        .on_hover_text("Show sidebar")
+                        .clicked()
+                    {
+                        self.sidebar_hidden = false;
+                        self.sidebar = Some(self.last_sidebar);
+                    }
+                }
+                let drag_rect = Rect::from_min_max(rect.min + Vec2::new(154.0, 0.0), rect.max);
+                let drag = ui.interact(
+                    drag_rect,
+                    ui.id().with("window-drag"),
+                    Sense::click_and_drag(),
+                );
+                if drag.drag_started() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                if drag.double_clicked() {
+                    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+                }
+                let mut job = egui::text::LayoutJob::simple_singleline(
+                    name.to_owned(),
+                    FontId::proportional(13.0),
+                    color(INK),
+                );
+                job.wrap.max_width = (rect.width() - 240.0).max(80.0);
+                job.wrap.max_rows = 1;
+                job.wrap.break_anywhere = true;
+                let galley = ui.painter().layout_job(job);
+                let width = 22.0 + 8.0 + galley.size().x + if self.dirty() { 14.0 } else { 0.0 };
+                let left = rect.center().x - width * 0.5;
+                ui.painter().image(
+                    self.logo.id(),
+                    Rect::from_center_size(
+                        Pos2::new(left + 11.0, rect.center().y),
+                        Vec2::splat(22.0),
+                    ),
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                ui.painter().galley(
+                    Pos2::new(left + 30.0, rect.center().y - galley.size().y * 0.5),
+                    galley,
+                    color(INK),
+                );
+                if self.dirty() {
+                    ui.painter().circle_filled(
+                        Pos2::new(left + width - 4.0, rect.center().y),
+                        2.5,
+                        MUTED,
+                    );
+                }
+                drag.on_hover_text(format!(
+                    "Squigs · {name}{}",
+                    if self.dirty() {
+                        " · Unsaved changes"
+                    } else {
+                        ""
+                    }
+                ));
+            });
+    }
+
+    fn toggle_sidebar(&mut self, tab: SidebarTab) {
+        self.sidebar_hidden = false;
+        self.finish_inline();
+        self.close_inspector();
+        self.gesture = None;
+        self.sidebar = if self.sidebar == Some(tab) {
+            None
+        } else {
+            Some(tab)
+        };
+        self.last_sidebar = tab;
+    }
+
+    fn hide_sidebar(&mut self) {
+        self.finish_inline();
+        self.close_inspector();
+        self.gesture = None;
+        self.sidebar_hidden = true;
+        self.library.stop_audio();
+    }
+    fn sidebar_ui(&mut self, ctx: &egui::Context) {
+        if self.sidebar_hidden {
+            return;
+        }
+        egui::SidePanel::left("navigation-rail")
+            .exact_width(RAIL_WIDTH)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(19, 21, 23))
+                    .inner_margin(8),
+            )
+            .show(ctx, |ui| {
+                ui.add_space(8.0);
+                let (rect, response) =
+                    ui.allocate_exact_size(Vec2::new(60.0, 46.0), Sense::click());
+                let p = ui.painter();
+                p.rect_filled(rect.shrink2(Vec2::new(6.0, 0.0)), 12.0, CHROME);
+                p.rect_stroke(
+                    rect.shrink2(Vec2::new(6.0, 0.0)),
+                    12.0,
+                    Stroke::new(1.0, BORDER),
+                    StrokeKind::Inside,
+                );
+                for y in [-6.0, 0.0, 6.0] {
+                    p.line_segment(
+                        [
+                            rect.center() + Vec2::new(-8.0, y),
+                            rect.center() + Vec2::new(8.0, y),
+                        ],
+                        Stroke::new(1.5, color(INK)),
+                    );
+                }
+                if response.on_hover_text("Hide entire sidebar").clicked() {
+                    self.hide_sidebar();
+                }
+                ui.add_space(20.0);
+                for tab in [
+                    SidebarTab::Modules,
+                    SidebarTab::Library,
+                    SidebarTab::Projects,
+                    SidebarTab::Settings,
+                ] {
+                    let (rect, response) =
+                        ui.allocate_exact_size(Vec2::new(60.0, 74.0), Sense::click());
+                    let selected = self.sidebar == Some(tab);
+                    let ink = if selected {
+                        color(PARAMETER)
+                    } else {
+                        color(INK)
+                    };
+                    let icon_rect = Rect::from_center_size(
+                        rect.center_top() + Vec2::new(0.0, 23.0),
+                        Vec2::splat(46.0),
+                    );
+                    if selected || response.hovered() {
+                        ui.painter().rect_filled(
+                            icon_rect,
+                            12.0,
+                            if selected {
+                                Color32::from_rgb(29, 43, 60)
+                            } else {
+                                CHROME
+                            },
+                        );
+                    }
+                    navigation_icon(ui.painter(), icon_rect.center(), tab, ink);
+                    ui.painter().text(
+                        rect.center_bottom() - Vec2::new(0.0, 12.0),
+                        Align2::CENTER_CENTER,
+                        tab.label(),
+                        FontId::proportional(10.5),
+                        ink,
+                    );
+                    if response.on_hover_text(tab.label()).clicked() {
+                        self.toggle_sidebar(tab);
+                    }
+                }
+            });
+        if let Some(tab) = self.sidebar {
+            egui::SidePanel::left("sidebar-content")
+                .default_width(300.0)
+                .min_width(260.0)
+                .max_width(400.0)
+                .resizable(true)
+                .frame(egui::Frame::new().fill(CHROME).inner_margin(16))
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(tab.label()).size(18.0).strong());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .button("Close")
+                                .on_hover_text("Collapse sidebar")
+                                .clicked()
+                            {
+                                self.hide_sidebar();
+                            }
+                        });
+                    });
+                    ui.add_space(16.0);
+                    match tab {
+                        SidebarTab::Modules => self.modules_ui(ui, ctx),
+                        SidebarTab::Library => self.library_ui(ui, ctx),
+                        SidebarTab::Projects => self.projects_ui(ui, ctx),
+                        SidebarTab::Settings => self.settings_ui(ui),
+                    }
+                });
+        }
+    }
+
+    fn projects_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.label(egui::RichText::new(&self.project.title).font(sketch_font(25.0)));
+        ui.label(
+            egui::RichText::new(if self.dirty() {
+                "Unsaved changes"
+            } else {
+                "All changes saved"
+            })
+            .size(11.0)
+            .color(MUTED),
+        );
+        if let Some(path) = &self.path {
+            ui.label(
+                egui::RichText::new(path.file_name().unwrap_or_default().to_string_lossy())
+                    .size(11.0)
+                    .color(MUTED),
+            )
+            .on_hover_text(path.display().to_string());
+        }
+        ui.add_space(16.0);
+        if ui.button("New sketch                  ⌘N").clicked() {
+            self.request(PendingAction::New);
+        }
+        if ui.button("Import files…").clicked() {
+            if let Some(paths) = rfd::FileDialog::new().pick_files() {
+                let point = self.world(self.canvas.center());
+                for (i, path) in paths.into_iter().enumerate() {
+                    self.queue_import(
+                        path,
+                        [point[0] + i as f32 * 28.0, point[1] + i as f32 * 28.0],
+                        ctx,
+                    );
+                }
+            }
+        }
+        if ui.button("Open sketch…              ⌘O").clicked() {
+            self.request(PendingAction::Open);
+        }
+        if ui.button("Save                             ⌘S").clicked() {
+            self.save(ctx, false);
+        }
+        if ui.button("Save as…                    ⇧⌘S").clicked() {
+            self.save(ctx, true);
+        }
+        ui.add_space(16.0);
+        ui.label(
+            egui::RichText::new("Your sketches stay on your Mac.")
+                .size(11.0)
+                .color(MUTED),
+        );
+    }
+
+    fn recipes_ui(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.label(
+                egui::RichText::new("STARTING POINTS")
+                    .size(10.0)
+                    .color(MUTED),
+            );
+            for (label, action) in [
+                ("Pictures, words & feedback", PendingAction::LiveMedia),
+                ("Samples & grain clouds", PendingAction::Samples),
+                (
+                    "Imaginary materials · resonator bank",
+                    PendingAction::Resonators,
+                ),
+                ("Keys, notes & stereo", PendingAction::Instruments),
+                ("Anything into sound · speech demo", PendingAction::Media),
+                ("A little signal, a little motion", PendingAction::Example),
+                ("Sound sketches · planning board", PendingAction::Planning),
+                ("Sequence sketches", PendingAction::Sequencing),
+            ] {
+                if ui.button(label).clicked() {
+                    self.request(action);
+                }
+            }
+            ui.add_space(20.0);
+            ui.label(egui::RichText::new("PATCH RECIPES").size(10.0).color(MUTED));
+            ui.label(
+                egui::RichText::new("Small ideas to build on your canvas.")
+                    .size(11.0)
+                    .color(MUTED),
+            );
+            for (title, recipe) in catalog::RECIPES {
+                egui::CollapsingHeader::new(*title).show(ui, |ui| {
+                    ui.label(*recipe);
+                });
+            }
+        });
+    }
+
+    fn settings_ui(&mut self, ui: &mut egui::Ui) {
+        ui.label(egui::RichText::new("CANVAS").size(10.0).color(MUTED));
+        ui.checkbox(&mut self.grid, "Dotted canvas");
+        if ui.button("Fit drawing                 ⇧1").clicked() {
+            self.fit();
+        }
+        ui.horizontal(|ui| {
+            if ui.button("Undo  ⌘Z").clicked() {
+                self.undo();
+            }
+            if ui.button("Redo  ⇧⌘Z").clicked() {
+                self.redo();
+            }
+        });
+        ui.add_space(20.0);
+        ui.label(egui::RichText::new("AUDIO").size(10.0).color(MUTED));
+        ui.label(if self.audio.is_some() {
+            "Default output device connected"
+        } else {
+            "Audio unavailable"
+        });
+        if ui.button("Reconnect audio device").clicked() {
+            self.retry_audio();
+        }
+        if ui.button("Restart patch").clicked() {
+            if let Some(a) = &self.audio {
+                a.restart();
+            }
+        }
+        ui.add_space(20.0);
+        if ui.button("Keyboard & module guide    F1").clicked() {
+            self.help = true;
+        }
+        ui.add_space(20.0);
+        ui.label(egui::RichText::new("Squigs").font(sketch_font(26.0)));
+        ui.label(
+            egui::RichText::new("Draw a synthesizer.")
+                .size(12.0)
+                .color(MUTED),
+        );
+    }
+
+    fn transport_buttons(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, width: f32) {
+        let enabled = self.audio.is_some();
+        ui.add_enabled_ui(enabled, |ui| {
+            for record in [false, true] {
+                let active = if record {
+                    self.recording.is_some()
+                } else {
+                    self.playing
+                };
+                let (r, response) = ui.allocate_exact_size(Vec2::new(width, 52.0), Sense::click());
+                let tint = if record {
+                    Color32::from_rgb(239, 112, 128)
+                } else {
+                    color(MINT)
+                };
+                let tint = tint.gamma_multiply(if enabled { 1.0 } else { 0.35 });
+                if active || response.hovered() {
+                    ui.painter().rect_filled(
+                        r,
+                        7.0,
+                        tint.gamma_multiply(if active { 0.22 } else { 0.12 }),
+                    );
+                }
+                let c = r.center() - Vec2::new(0.0, 7.0);
+                if active {
+                    if record {
+                        ui.painter().rect_filled(
+                            Rect::from_center_size(c, Vec2::splat(12.0)),
+                            2.0,
+                            tint,
+                        );
+                        ui.painter().circle_stroke(c, 11.0, Stroke::new(1.5, tint));
+                    } else {
+                        ui.painter().rect_filled(
+                            Rect::from_center_size(c, Vec2::splat(13.0)),
+                            1.0,
+                            tint,
+                        );
+                    }
+                } else if record {
+                    ui.painter().circle_filled(c, 7.0, tint);
+                    ui.painter().circle_stroke(c, 11.0, Stroke::new(1.2, tint));
+                } else {
+                    ui.painter().add(egui::Shape::convex_polygon(
+                        vec![
+                            c + Vec2::new(-5.0, -8.0),
+                            c + Vec2::new(8.0, 0.0),
+                            c + Vec2::new(-5.0, 8.0),
+                        ],
+                        tint,
+                        Stroke::NONE,
+                    ));
+                }
+                if width >= 40.0 {
+                    ui.painter().text(
+                        r.center_bottom() - Vec2::new(0.0, 4.0),
+                        Align2::CENTER_BOTTOM,
+                        if record {
+                            if active {
+                                "Save"
+                            } else {
+                                "Record"
+                            }
+                        } else if active {
+                            "Stop"
+                        } else {
+                            "Play"
+                        },
+                        FontId::proportional(10.0),
+                        tint,
+                    );
+                }
+                let label = if record {
+                    if active {
+                        let elapsed =
+                            (ctx.input(|i| i.time) - self.recording_started).max(0.0) as u64;
+                        format!(
+                            "Stop recording · {}:{:02}\nSave lossless stereo WAV",
+                            elapsed / 60,
+                            elapsed % 60
+                        )
+                    } else {
+                        "Record stereo WAV · choose a file to begin".into()
+                    }
+                } else if active {
+                    "Stop and reset · Space".into()
+                } else {
+                    "Play from beginning · Space".into()
+                };
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &label)
+                });
+                if response.on_hover_text(label).clicked() {
+                    if record {
+                        if active {
+                            self.finish_recording(ctx);
+                        } else {
+                            self.start_recording(ctx);
+                        }
+                    } else {
+                        self.toggle_playback(ctx);
+                    }
+                }
+            }
+        });
+    }
+
+    fn toggle_playback(&mut self, ctx: &egui::Context) {
+        if self.audio.is_none() {
+            if self.audio_error.is_some() {
+                self.notify(ctx, "Audio unavailable · use Retry audio");
+            }
+            return;
+        }
+        self.playing = !self.playing;
+        if !self.playing {
+            self.finish_recording(ctx);
+        }
+        if let Some(a) = &self.audio {
+            a.play(self.playing);
+        }
+    }
+
+    fn start_recording(&mut self, ctx: &egui::Context) {
+        let Some(a) = &self.audio else {
+            return;
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Wave audio", &["wav"])
+            .set_file_name("Sketch.wav")
+            .save_file()
+        else {
+            return;
+        };
+        match Recording::start(&path, a.sample_rate as u32, a.shared.capture.clone()) {
+            Ok(recording) => {
+                self.recording = Some(recording);
+                self.recording_started = ctx.input(|i| i.time);
+                self.playing = true;
+                a.play(true);
+            }
+            Err(error) => self.notify(ctx, format!("Could not record: {error}")),
+        }
+    }
+
+    fn finish_recording(&mut self, ctx: &egui::Context) {
+        if let Some(recording) = self.recording.take() {
+            match recording.stop() {
+                Ok(path) => self.notify(ctx, format!("WAV saved · {}", path.display())),
+                Err(error) => self.notify(ctx, format!("Recording stopped: {error}")),
+            }
+        }
+    }
+
+    fn toolbar(&mut self, ctx: &egui::Context) {
+        let button_width = ((self.canvas.width() - 144.0) / 10.0).clamp(16.0, 48.0);
+        egui::Area::new("tools".into())
+            .pivot(Align2::CENTER_TOP)
+            .fixed_pos(self.canvas.center_top() + Vec2::new(0.0, 16.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                floating_frame().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        for (tool, shortcut, label) in [
+                            (Tool::Select, "1", "Select · V / 1"),
+                            (Tool::Hand, "2", "Hand · H / 2"),
+                            (Tool::Rectangle, "3", "Rectangle · R / 3"),
+                            (Tool::Arrow, "4", "Arrow · A / 4"),
+                            (Tool::Text, "5", "Text · T / 5"),
+                            (Tool::Pencil, "6", "Free draw · P / 6"),
+                            (Tool::Line, "7", "Line · L / 7"),
+                        ] {
+                            let (r, response) = ui
+                                .allocate_exact_size(Vec2::new(button_width, 52.0), Sense::click());
+                            if self.tool == tool || response.hovered() {
+                                ui.painter().rect_filled(
+                                    r,
+                                    7.0,
+                                    if self.tool == tool {
+                                        Color32::from_rgb(68, 58, 94)
+                                    } else {
+                                        Color32::from_rgb(44, 45, 56)
+                                    },
+                                );
+                            }
+                            tool_icon(
+                                ui.painter(),
+                                r.center() + Vec2::new(0.0, -7.0),
+                                tool,
+                                if self.tool == tool {
+                                    ACCENT
+                                } else {
+                                    color(INK)
+                                },
+                            );
+                            ui.painter().text(
+                                r.center_bottom() - Vec2::new(0.0, 4.0),
+                                Align2::CENTER_BOTTOM,
+                                if button_width >= 40.0 {
+                                    match tool {
+                                        Tool::Select => "Select",
+                                        Tool::Hand => "Pan",
+                                        Tool::Rectangle => "Box",
+                                        Tool::Arrow => "Cable",
+                                        Tool::Text => "Text",
+                                        Tool::Pencil => "Draw",
+                                        Tool::Line => "Line",
+                                    }
+                                } else {
+                                    shortcut
+                                },
+                                FontId::proportional(10.0),
+                                MUTED,
+                            );
+                            if response.clicked() {
+                                self.close_inspector();
+                                self.tool = tool;
+                                self.gesture = None;
+                            }
+                            response.on_hover_text(format!("{label}\n{}", tool.hint()));
+                        }
+                        ui.separator();
+                        ui.menu_button(
+                            egui::RichText::new("Ink")
+                                .color(color(self.color))
+                                .size(12.0),
+                            |ui| {
+                                ui.label("Ink color");
+                                ui.horizontal(|ui| {
+                                    for ink in [
+                                        INK,
+                                        MINT,
+                                        LILAC,
+                                        [226, 177, 134],
+                                        [221, 147, 162],
+                                        [138, 180, 221],
+                                    ] {
+                                        if ui
+                                            .button(
+                                                egui::RichText::new("•")
+                                                    .color(color(ink))
+                                                    .size(22.0),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.color = ink;
+                                            let before = self.project.clone();
+                                            for e in &mut self.project.elements {
+                                                if self.selection.contains(&e.id) {
+                                                    e.color = ink;
+                                                }
+                                            }
+                                            self.history.record(before, &self.project);
+                                            ui.close_menu();
+                                        }
+                                    }
+                                });
+                            },
+                        );
+                        ui.separator();
+                        self.transport_buttons(ui, ctx, button_width);
+                        let (r, response) =
+                            ui.allocate_exact_size(Vec2::new(button_width, 52.0), Sense::click());
+                        if response.hovered() {
+                            ui.painter().rect_filled(r, 7.0, PANEL);
+                        }
+                        let c = r.center() - Vec2::new(0.0, 7.0);
+                        ui.painter().line_segment(
+                            [c + Vec2::new(-7.0, -7.0), c + Vec2::new(-7.0, 7.0)],
+                            Stroke::new(2.0, color(INK)),
+                        );
+                        ui.painter().add(egui::Shape::convex_polygon(
+                            vec![
+                                c + Vec2::new(-4.0, 0.0),
+                                c + Vec2::new(6.0, -7.0),
+                                c + Vec2::new(6.0, 7.0),
+                            ],
+                            color(INK),
+                            Stroke::NONE,
+                        ));
+                        if button_width >= 40.0 {
+                            ui.painter().text(
+                                r.center_bottom() - Vec2::new(0.0, 4.0),
+                                Align2::CENTER_BOTTOM,
+                                "Restart",
+                                FontId::proportional(10.0),
+                                MUTED,
+                            );
+                        }
+                        if response
+                            .on_hover_text(
+                                "Restart clocks, sequences and speech from the beginning",
+                            )
+                            .clicked()
+                        {
+                            if let Some(audio) = &self.audio {
+                                audio.restart();
+                            }
+                        }
+                    });
+                });
+            });
+    }
+
+    fn notices(&mut self, ctx: &egui::Context) {
+        let recent = !self.message.is_empty() && ctx.input(|i| i.time) - self.message_time < 8.0;
+        if recent || !self.graph.warnings.is_empty() {
+            egui::Area::new("notice".into())
+                .anchor(Align2::CENTER_BOTTOM, [0.0, -18.0])
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    floating_frame().show(ui, |ui| {
+                        if recent {
+                            ui.label(&self.message);
+                        }
+                        if !self.graph.warnings.is_empty() {
+                            ui.colored_label(Color32::from_rgb(226, 177, 134), "⚠ Routing")
+                                .on_hover_text(self.graph.warnings.join("\n"));
+                        }
+                    });
+                });
+            if recent {
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            }
+        }
+    }
+
+    fn canvas_ui(&mut self, ctx: &egui::Context) {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(BG))
+            .show(ctx, |ui| {
+                self.canvas = ui.max_rect();
+                if !self.fitted {
+                    self.fit();
+                    self.fitted = true;
+                }
+                let response = ui.allocate_rect(self.canvas, Sense::click_and_drag());
+                self.library_drop(&response, ctx);
+                let painter = ui.painter_at(self.canvas);
+                if self.grid {
+                    let spacing = 30.0 * self.zoom;
+                    if spacing > 9.0 {
+                        let offset = self.canvas.min + self.pan;
+                        let x = self.canvas.left()
+                            + (offset.x - self.canvas.left()).rem_euclid(spacing);
+                        let y =
+                            self.canvas.top() + (offset.y - self.canvas.top()).rem_euclid(spacing);
+                        for i in 0..=(self.canvas.width() / spacing) as i32 {
+                            for j in 0..=(self.canvas.height() / spacing) as i32 {
+                                painter.circle_filled(
+                                    Pos2::new(x + i as f32 * spacing, y + j as f32 * spacing),
+                                    0.75,
+                                    Color32::from_rgb(45, 46, 56),
+                                );
+                            }
+                        }
+                    }
+                }
+                // Cables sit behind the modules and their readable parameter chips.
+                for e in self
+                    .project
+                    .elements
+                    .iter()
+                    .filter(|e| matches!(e.drawing, Drawing::Arrow { .. }))
+                {
+                    self.paint_element(&painter, e);
+                }
+                for e in self
+                    .project
+                    .elements
+                    .iter()
+                    .filter(|e| !matches!(e.drawing, Drawing::Arrow { .. }))
+                {
+                    self.paint_element(&painter, e);
+                }
+                self.paint_gesture(&painter);
+
+                if response.hovered() {
+                    let scroll = ctx.input(|i| i.smooth_scroll_delta);
+                    let command = ctx.input(|i| i.modifiers.command || i.modifiers.ctrl);
+                    let pointer = ctx
+                        .input(|i| i.pointer.hover_pos())
+                        .unwrap_or(self.canvas.center());
+                    let pinch = ctx.input(|i| i.zoom_delta());
+                    if (pinch - 1.0).abs() > 0.001 {
+                        self.zoom_at(pointer, pinch);
+                    } else if command && scroll.y != 0.0 {
+                        self.zoom_at(pointer, (scroll.y * 0.008).exp());
+                    } else {
+                        self.pan += scroll;
+                    }
+                    ctx.set_cursor_icon(if self.tool == Tool::Select && self.parameter_hit(self.world(pointer)).is_some() {
+                        egui::CursorIcon::ResizeHorizontal
+                    } else { match self.tool {
+                        Tool::Hand => egui::CursorIcon::Grab,
+                        Tool::Text => egui::CursorIcon::Text,
+                        Tool::Select => egui::CursorIcon::Default,
+                        _ => egui::CursorIcon::Crosshair,
+                    }});
+                }
+
+                if ctx.input(|i| i.pointer.any_pressed()) && response.contains_pointer() {
+                    self.press_origin = ctx.input(|i| {
+                        i.events.iter().find_map(|event| match event {
+                            egui::Event::PointerButton {
+                                pos, pressed: true, ..
+                            } => Some(*pos),
+                            _ => None,
+                        })
+                    });
+                }
+                if response.drag_started() {
+                    if let Some(pos) = ctx
+                        .input(|i| i.pointer.press_origin())
+                        .or(self.press_origin)
+                    {
+                        self.begin_drag(ctx, pos);
+                    }
+                }
+                if response.dragged() {
+                    if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
+                        self.update_drag(pos);
+                    }
+                    ctx.set_cursor_icon(if matches!(self.gesture, Some(Gesture::Pan { .. })) {
+                        egui::CursorIcon::Grabbing
+                    } else if matches!(self.gesture, Some(Gesture::Parameter { .. })) {
+                        egui::CursorIcon::ResizeHorizontal
+                    } else {
+                        egui::CursorIcon::Crosshair
+                    });
+                }
+                let released_drag = ctx.input(|i| i.pointer.any_released())
+                    && self
+                        .press_origin
+                        .zip(ctx.input(|i| i.pointer.interact_pos()))
+                        .is_some_and(|(a, b)| a.distance(b) > 4.0);
+                let finished_drag = response.drag_stopped() || released_drag;
+                if finished_drag {
+                    if self.gesture.is_none() {
+                        if let Some(origin) = self.press_origin {
+                            self.begin_drag(ctx, origin);
+                        }
+                    }
+                    if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
+                        self.update_drag(pos);
+                    }
+                    self.end_drag(ctx);
+                }
+                if ctx.input(|i| i.pointer.any_released()) {
+                    self.press_origin = None;
+                }
+                if response.double_clicked() && !finished_drag {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        if self.tool == Tool::Select && self.transpose_hit(pos).is_some() {
+                            self.click(ctx, self.world(pos));
+                        } else if let Some((id, Kind::PianoRoll)) = self.instrument_hit(pos) {
+                            self.erase_roll(id, pos);
+                        } else if let Some((id, param)) = self.parameter_hit(self.world(pos)) {
+                            self.begin_inline(id, InlineTarget::Parameter(param));
+                        } else if let Some((id, index)) = self.step_hit(pos) {
+                            if !self.project.element(id).and_then(Element::module).is_some_and(|m| m.pattern.gate_grid) {
+                                self.begin_inline(id, InlineTarget::Step(index));
+                            }
+                        } else if let Some(id) = self.hit(self.world(pos)) {
+                            if matches!(
+                                self.project.element(id).map(|e| &e.drawing),
+                                Some(
+                                    Drawing::Rectangle { .. }
+                                        | Drawing::Text { .. }
+                                        | Drawing::Arrow { .. }
+                                )
+                            ) {
+                                self.edit_label(id);
+                            }
+                        }
+                    }
+                } else if response.clicked() && !finished_drag {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        self.click(ctx, self.world(pos));
+                    }
+                }
+                if response.secondary_clicked() {
+                    if let Some(pos) = response.interact_pointer_pos() { ctx.data_mut(|d| d.insert_temp(egui::Id::new("note-menu-origin"), pos)); }
+                    if let Some(id) = response.interact_pointer_pos().and_then(|p| self.hit(self.world(p))) {
+                        self.selection = [id].into_iter().collect();
+                    }
+                }
+                response.context_menu(|ui| {
+                    if let Some(pos) = ctx.data(|d| d.get_temp::<Pos2>(egui::Id::new("note-menu-origin"))) {
+                        if let Some((id, Kind::PianoRoll)) = self.instrument_hit(pos) {
+                            if ui.button("Delete note").clicked() { self.erase_roll(id, pos); ui.close_menu(); }
+                            ui.separator();
+                        }
+                    }
+                    if ui.button("Module settings").clicked() {
+                        if let Some(&id) = self.selection.iter().next() {
+                            self.inspect(id);
+                            self.canvas_label = false;
+                        }
+                        ui.close_menu();
+                    }
+                    if ui.button("Duplicate").clicked() {
+                        self.copy(ctx, false);
+                        self.paste(ctx, None);
+                        ui.close_menu();
+                    }
+                    if ui.button("Delete").clicked() {
+                        self.delete();
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui.button("Fit drawing").clicked() {
+                        self.fit();
+                        ui.close_menu();
+                    }
+                });
+                if response.hovered() && self.gesture.is_none() {
+                    if let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) {
+                        if let Some(id) = self.hit(self.world(pos)) {
+                            if let Some(node) = self.graph.nodes.iter().find(|n| n.id == id) {
+                                response.clone().on_hover_text(format!(
+                                    "{}\nDrag blue values · Shift = fine · double-click a value to type\nDouble-click the body to edit text · right-click for settings",
+                                    node.module.kind.name()
+                                ));
+                            }
+                        }
+                    }
+                }
+            });
+    }
+
+    fn paint_element(&self, p: &egui::Painter, e: &Element) {
+        let selected = self.selection.contains(&e.id);
+        let node = self.graph.nodes.iter().find(|n| n.id == e.id);
+        let ink = color(e.color);
+        match &e.drawing {
+            Drawing::Rectangle {
+                position,
+                size,
+                text,
+            } => {
+                let r = Rect::from_min_size(
+                    self.screen(*position),
+                    Vec2::new(size[0], size[1]) * self.zoom,
+                );
+                if !r.expand(180.0 * self.zoom).intersects(self.canvas) {
+                    return;
+                }
+                p.rect_filled(r, 9.0 * self.zoom, BG);
+                let stroke = ink;
+                rough_rect(p, r, Stroke::new(1.6 * self.zoom.sqrt(), stroke), e.id);
+                let compact = e.compact && node.is_some();
+                let label = if compact {
+                    text.lines().find(|s| !s.trim().is_empty()).unwrap_or("")
+                } else {
+                    text
+                };
+                let lines = label.lines().count().max(1);
+                let mut font_size = (if compact {
+                    24.0
+                } else if lines > 1 {
+                    30.0
+                } else {
+                    36.0
+                }) * self.zoom;
+                let mut label_rect = r.shrink(10.0 * self.zoom);
+                if node.is_some_and(|n| n.module.outputs().len() > 1) {
+                    label_rect.max.x -= 48.0 * self.zoom;
+                }
+                let available = label_rect.size().max(Vec2::splat(1.0));
+                let mut galley =
+                    p.layout(label.to_owned(), sketch_font(font_size), ink, available.x);
+                for _ in 0..12 {
+                    if galley.size().y <= available.y && galley.size().x <= available.x {
+                        break;
+                    }
+                    let scale = (available.y / galley.size().y)
+                        .min(available.x / galley.size().x)
+                        .clamp(0.5, 0.9);
+                    font_size *= scale;
+                    galley = p.layout(label.to_owned(), sketch_font(font_size), ink, available.x);
+                }
+                let graphical = node.is_some_and(|n| {
+                    matches!(
+                        n.module.kind,
+                        Kind::Steps
+                            | Kind::Dc
+                            | Kind::Curve
+                            | Kind::Modal
+                            | Kind::Scope
+                            | Kind::Adsr
+                            | Kind::Mix
+                            | Kind::Keyboard
+                            | Kind::PianoRoll
+                            | Kind::Pan
+                    )
+                });
+                if self.canvas_label && self.inspector == Some(e.id) {
+                    // The text editor paints the label itself while editing.
+                } else if node.is_some_and(|n| {
+                    matches!(n.module.kind, Kind::Sampler | Kind::Granular)
+                        && n.module.data.is_none()
+                }) {
+                    p.text(
+                        r.center_top() + Vec2::new(0.0, 25.0 * self.zoom),
+                        Align2::CENTER_TOP,
+                        label.lines().next().unwrap_or("SAMPLER"),
+                        sketch_font(23.0 * self.zoom),
+                        ink,
+                    );
+                    p.text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        "Drop an audio file here",
+                        FontId::proportional(14.0 * self.zoom),
+                        MUTED,
+                    );
+                } else if node.is_some_and(|n| {
+                    n.module.data.is_some() || exaclibre::live_media::is_live(n.module.kind)
+                }) {
+                    self.paint_media(p, e, r);
+                } else if node.is_some_and(|n| n.module.kind == Kind::Tts) {
+                    let m = &node.unwrap().module;
+                    p.text(
+                        r.left_top() + Vec2::new(12.0, 12.0) * self.zoom,
+                        Align2::LEFT_TOP,
+                        label.lines().next().unwrap_or("TTS"),
+                        sketch_font(23.0 * self.zoom),
+                        ink,
+                    );
+                    let status = if m.speech.is_empty() {
+                        "Connect text · or edit words"
+                    } else if m.speech_pcm.is_some() {
+                        "Ready · patch Trigger for one-shots"
+                    } else {
+                        "Preparing local speech…"
+                    };
+                    let preview: String = m.speech.chars().take(70).collect();
+                    let galley = p.layout(
+                        format!("{status}\n{preview}"),
+                        FontId::proportional(11.0 * self.zoom),
+                        color(PARAMETER),
+                        (r.width() - 30.0 * self.zoom).max(1.0),
+                    );
+                    p.with_clip_rect(r.shrink(8.0 * self.zoom)).galley(
+                        r.min + Vec2::new(12.0, 43.0) * self.zoom,
+                        galley,
+                        color(PARAMETER),
+                    );
+                } else if graphical {
+                    let heading = text
+                        .lines()
+                        .find_map(|line| line.trim().strip_prefix("LABEL "))
+                        .unwrap_or_else(|| label.lines().next().unwrap_or(""));
+                    p.text(
+                        r.left_top() + Vec2::new(12.0, 12.0) * self.zoom,
+                        Align2::LEFT_TOP,
+                        heading,
+                        sketch_font(20.0 * self.zoom),
+                        ink,
+                    );
+                    if node.is_some_and(|n| {
+                        matches!(n.module.kind, Kind::Keyboard | Kind::PianoRoll | Kind::Pan)
+                    }) {
+                        self.paint_instrument(p, e);
+                    } else if node.is_some_and(|n| n.module.kind == Kind::Modal) {
+                        self.paint_resonator(p, e);
+                    } else if node
+                        .is_some_and(|n| matches!(n.module.kind, Kind::Adsr | Kind::Mix | Kind::Dc))
+                    {
+                        self.paint_visual(p, e);
+                    } else {
+                        self.paint_pattern(p, e);
+                        self.paint_step_rows(p, e);
+                    }
+                } else {
+                    p.with_clip_rect(r.shrink(5.0)).galley(
+                        label_rect.center() - galley.size() / 2.0,
+                        galley,
+                        ink,
+                    );
+                }
+                if let Some(node) = node {
+                    self.paint_parameter_notes(p, e, r, text);
+                    let kind = node.module.kind;
+                    for &output in node.module.outputs() {
+                        if let Some(at) = self.project.output_position(e.id, output) {
+                            let at = self.screen(at);
+                            p.circle_filled(at, 4.0 * self.zoom.sqrt(), color(INK));
+                            if kind.outputs().len() > 1 {
+                                p.text(
+                                    at - Vec2::new(8.0, 0.0) * self.zoom,
+                                    Align2::RIGHT_CENTER,
+                                    if kind == Kind::Steps
+                                        && node.module.pattern.gate_grid
+                                        && output == Output::Main
+                                    {
+                                        "Row 1"
+                                    } else {
+                                        kind.output_label(output)
+                                    },
+                                    FontId::proportional(11.0 * self.zoom),
+                                    color(MINT),
+                                );
+                            }
+                        }
+                    }
+                    if kind.has_input() {
+                        p.circle_stroke(
+                            r.left_center(),
+                            4.0 * self.zoom.sqrt(),
+                            Stroke::new(1.0, color(INK)),
+                        );
+                    }
+                }
+                if node.is_some() {
+                    p.text(
+                        self.plus_position(e).unwrap_or(r.center_top()),
+                        Align2::CENTER_CENTER,
+                        if self.parameter_menu == Some(e.id) {
+                            "−"
+                        } else {
+                            "+"
+                        },
+                        FontId::proportional(21.0 * self.zoom),
+                        color(PARAMETER),
+                    );
+                }
+                if selected {
+                    let r = r.expand(7.0);
+                    p.rect_stroke(r, 3.0, Stroke::new(1.0, ACCENT), StrokeKind::Outside);
+                    for corner in [
+                        r.left_top(),
+                        r.right_top(),
+                        r.left_bottom(),
+                        r.right_bottom(),
+                    ] {
+                        p.rect_filled(
+                            Rect::from_center_size(corner, Vec2::splat(6.0)),
+                            1.0,
+                            ACCENT,
+                        );
+                    }
+                }
+            }
+            Drawing::Text { position, text } => {
+                let font = e.font_size;
+                let galley = p.layout_no_wrap(text.clone(), sketch_font(font * self.zoom), ink);
+                let r = Rect::from_min_size(self.screen(*position), galley.size());
+                if !(self.canvas_label && self.inspector == Some(e.id)) {
+                    p.galley(r.min, galley, ink);
+                }
+                if selected || node.is_some() {
+                    p.circle_filled(r.right_center(), 4.0 * self.zoom.sqrt(), color(INK));
+                }
+                if selected {
+                    p.rect_stroke(
+                        r.expand(5.0),
+                        2.0,
+                        Stroke::new(1.0, ACCENT),
+                        StrokeKind::Outside,
+                    );
+                }
+            }
+            Drawing::Arrow { from, to } => {
+                let edge = self.graph.edges.iter().find(|edge| edge.id == e.id);
+                let control = to.parameter.is_some();
+                let tint = if edge.is_none() && from.attached.is_some() && to.attached.is_some() {
+                    Color32::from_rgb(230, 130, 115)
+                } else if control {
+                    color(CONTROL)
+                } else {
+                    ink
+                };
+                let points = self.wire_points(e);
+                paint_wire(
+                    p,
+                    &points,
+                    Stroke::new(
+                        if selected { 2.2 } else { 1.35 },
+                        if selected { ACCENT } else { tint },
+                    ),
+                    control,
+                    self.zoom,
+                );
+                if e.conversion != exaclibre::media::Conversion::Direct {
+                    p.text(
+                        points[points.len() / 2] + Vec2::new(0.0, 14.0 * self.zoom),
+                        Align2::CENTER_TOP,
+                        e.conversion.label(),
+                        FontId::proportional(11.0 * self.zoom),
+                        color(PARAMETER),
+                    );
+                }
+                if edge.is_some_and(|edge| {
+                    edge.feedback && edge.conversion != exaclibre::media::Conversion::Media
+                }) {
+                    let mid = points[points.len() / 2];
+                    p.text(
+                        mid + Vec2::new(0.0, -13.0 * self.zoom),
+                        Align2::CENTER_BOTTOM,
+                        "1 sample",
+                        FontId::proportional(12.0 * self.zoom),
+                        MUTED,
+                    );
+                }
+                if selected {
+                    for point in [points[0], points[points.len() - 1]] {
+                        p.circle_filled(point, 3.5, ACCENT);
+                    }
+                    let middle = points[points.len() / 2];
+                    p.rect_filled(
+                        Rect::from_center_size(middle, Vec2::splat(8.0)),
+                        2.0,
+                        ACCENT,
+                    );
+                }
+                let _ = to;
+            }
+            Drawing::Line { from, to } => {
+                rough_line(
+                    p,
+                    self.screen(*from),
+                    self.screen(*to),
+                    Stroke::new(
+                        if selected { 2.5 } else { 1.5 },
+                        if selected { ACCENT } else { ink },
+                    ),
+                    e.id,
+                );
+            }
+            Drawing::Freehand { points } => {
+                if points.len() > 1 {
+                    p.add(egui::Shape::line(
+                        points.iter().map(|p| self.screen(*p)).collect(),
+                        Stroke::new(
+                            if selected { 2.5 } else { 1.7 },
+                            if selected { ACCENT } else { ink },
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+
+    fn paint_gesture(&self, p: &egui::Painter) {
+        match &self.gesture {
+            Some(Gesture::Draw {
+                start,
+                current,
+                points,
+                from,
+            }) => {
+                let a = self.screen(*start);
+                let b = self.screen(*current);
+                match self.tool {
+                    Tool::Rectangle => rough_rect(
+                        p,
+                        Rect::from_two_pos(a, b),
+                        Stroke::new(1.5, color(self.color)),
+                        0,
+                    ),
+                    Tool::Arrow => {
+                        let source = Endpoint {
+                            output: from.map(|p| p.1).unwrap_or_default(),
+                            parameter: None,
+                            position: *start,
+                            attached: from.map(|p| p.0),
+                        };
+                        let target = self.target_at(*current);
+                        let (a, b) = self.project.arrow_points(&source, &target);
+                        draw_arrow(
+                            p,
+                            self.screen(a),
+                            self.screen(b),
+                            Stroke::new(1.5, color(self.color)),
+                            self.zoom,
+                            0,
+                        );
+                        if let Some(id) = target.attached {
+                            let target_rect = target
+                                .parameter
+                                .and_then(|param| self.chip_rect(id, param))
+                                .or_else(|| self.project.element(id).and_then(|e| self.bounds(e)));
+                            let module = self.graph.nodes.iter().find(|n| n.id == id);
+                            let valid = module.is_some();
+                            let tint = if valid {
+                                color(MINT)
+                            } else {
+                                Color32::from_rgb(230, 130, 115)
+                            };
+                            if let Some(r) = target_rect {
+                                p.rect_stroke(
+                                    r.expand(4.0),
+                                    3.0,
+                                    Stroke::new(1.5, tint),
+                                    StrokeKind::Outside,
+                                );
+                            }
+                            let label = if valid {
+                                format!(
+                                    "{} · {}",
+                                    module.unwrap().module.kind.name(),
+                                    target.parameter.map(|p| p.label()).unwrap_or(
+                                        if module.unwrap().module.kind.has_input() {
+                                            "Signal input"
+                                        } else {
+                                            "Mapped parameter · inspect cable"
+                                        }
+                                    )
+                                )
+                            } else {
+                                "Name this box to give the connection an interpretation".into()
+                            };
+                            p.text(
+                                self.screen(*current) + Vec2::new(15.0, 20.0),
+                                Align2::LEFT_TOP,
+                                label,
+                                FontId::proportional(13.0),
+                                tint,
+                            );
+                        }
+                    }
+                    Tool::Pencil => {
+                        if points.len() > 1 {
+                            p.add(egui::Shape::line(
+                                points.iter().map(|p| self.screen(*p)).collect(),
+                                Stroke::new(1.7, color(self.color)),
+                            ));
+                        }
+                    }
+                    Tool::Line => rough_line(p, a, b, Stroke::new(1.5, color(self.color)), 0),
+                    _ => {}
+                }
+            }
+            Some(Gesture::Marquee { start, current, .. }) => {
+                let r = Rect::from_two_pos(self.screen(*start), self.screen(*current));
+                p.rect_filled(r, 0.0, ACCENT.gamma_multiply(0.1));
+                p.rect_stroke(r, 0.0, Stroke::new(1.0, ACCENT), StrokeKind::Outside);
+            }
+            _ => {}
+        }
+    }
+
+    fn chip_rect(&self, id: Id, parameter: Param) -> Option<Rect> {
+        self.project
+            .parameter_bounds(id, parameter)
+            .map(|(position, size)| {
+                Rect::from_min_size(self.screen(position), Vec2::from(size) * self.zoom)
+            })
+    }
+    fn paint_parameter_notes(&self, p: &egui::Painter, e: &Element, _r: Rect, _text: &str) {
+        let Some(m) = e.module() else {
+            return;
+        };
+        for &param in m.kind.parameters() {
+            let visible = self.chip_rect(e.id, param).is_some();
+            let editing = self.parameter_menu == Some(e.id);
+            let Some(r) = self
+                .chip_rect(e.id, param)
+                .or_else(|| editing.then(|| self.ghost_rect(e.id, param)).flatten())
+            else {
+                continue;
+            };
+            let connected =
+                self.graph.edges.iter().any(|wire| {
+                    self.graph.nodes[wire.to].id == e.id && wire.parameter == Some(param)
+                });
+            let hovered = self
+                .context
+                .pointer_hover_pos()
+                .is_some_and(|pos| r.expand(3.0).contains(pos));
+            p.rect_filled(
+                r,
+                3.0,
+                if !visible {
+                    Color32::from_rgba_unmultiplied(25, 48, 65, 90)
+                } else if hovered {
+                    Color32::from_rgb(24, 43, 55)
+                } else {
+                    Color32::from_rgb(23, 35, 46)
+                },
+            );
+            let fraction = if visible {
+                parameter_fraction(m.kind, param, param.value(&m))
+            } else {
+                0.0
+            };
+            let fill = Rect::from_min_max(
+                r.min,
+                Pos2::new(r.left() + r.width() * fraction, r.bottom()),
+            );
+            p.rect_filled(
+                fill,
+                3.0,
+                Color32::from_rgba_unmultiplied(72, 157, 211, if hovered { 55 } else { 30 }),
+            );
+            rough_rect(
+                p,
+                r,
+                Stroke::new(
+                    if hovered { 1.6 } else { 0.9 },
+                    color(PARAMETER).gamma_multiply(if visible { 1.0 } else { 0.4 }),
+                ),
+                param as u64,
+            );
+            let value = param.format_value(&m);
+            let label = if m.kind == Kind::Clock && param == Param::Frequency {
+                "Tempo"
+            } else {
+                param.label()
+            };
+            p.text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                if !visible {
+                    format!("+ {}", label)
+                } else if editing {
+                    format!("✓ {} {}", label, value)
+                } else {
+                    format!("{} {}", label, value)
+                },
+                FontId::proportional(12.0 * self.zoom),
+                Color32::from_rgb(134, 196, 229).gamma_multiply(if visible || hovered {
+                    1.0
+                } else {
+                    0.5
+                }),
+            );
+            if connected {
+                p.circle_filled(r.left_center(), 3.0 * self.zoom.sqrt(), color(CONTROL));
+            }
+        }
+    }
+    fn annotation_bounds(&self, e: &Element) -> Option<Rect> {
+        let Drawing::Rectangle { .. } = &e.drawing else {
+            return None;
+        };
+        let m = e.module()?;
+        m.kind
+            .parameters()
+            .iter()
+            .filter_map(|&param| self.chip_rect(e.id, param))
+            .reduce(|a, b| a.union(b))
+    }
+    fn parameter_hit(&self, point: Point) -> Option<(Id, Param)> {
+        let pos = self.screen(point);
+        self.project.elements.iter().rev().find_map(|e| {
+            let Drawing::Rectangle { .. } = &e.drawing else {
+                return None;
+            };
+            let m = e.module()?;
+            m.kind
+                .parameters()
+                .iter()
+                .find(|&&param| {
+                    self.chip_rect(e.id, param)
+                        .is_some_and(|r| r.expand(3.0).contains(pos))
+                })
+                .map(|&param| (e.id, param))
+        })
+    }
+    fn target_at(&self, point: Point) -> Endpoint {
+        let hit = self.parameter_hit(point);
+        Endpoint {
+            output: exaclibre::parser::Output::Main,
+            position: point,
+            attached: hit.map(|p| p.0).or_else(|| self.rect_hit(point)),
+            parameter: hit.map(|p| p.1),
+        }
+    }
+    fn source_at(&self, point: Point) -> Option<Id> {
+        self.rect_hit(point).or_else(|| {
+            self.hit(point).filter(|id| {
+                self.project
+                    .element(*id)
+                    .is_some_and(|e| matches!(e.drawing, Drawing::Text { .. }))
+            })
+        })
+    }
+    fn output_hit(&self, pos: Pos2) -> Option<(Id, Output)> {
+        self.project.elements.iter().rev().find_map(|e| {
+            if matches!(e.drawing, Drawing::Text { .. }) {
+                return self
+                    .bounds(e)
+                    .filter(|r| r.right_center().distance(pos) <= 9.0)
+                    .map(|_| (e.id, Output::Main));
+            }
+            let m = e.module()?;
+            m.outputs()
+                .iter()
+                .find(|&&output| {
+                    self.project
+                        .output_position(e.id, output)
+                        .is_some_and(|p| self.screen(p).distance(pos) <= 9.0)
+                })
+                .map(|&output| (e.id, output))
+        })
+    }
+    fn wire_points(&self, e: &Element) -> Vec<Pos2> {
+        let Drawing::Arrow { from, to } = &e.drawing else {
+            return vec![];
+        };
+        let self_loop = from.attached.is_some() && from.attached == to.attached;
+        let bend = if e.bend == 0.0
+            && !self_loop
+            && self
+                .graph
+                .edges
+                .iter()
+                .any(|edge| edge.id == e.id && edge.feedback)
+        {
+            95.0
+        } else {
+            e.bend
+        };
+        let (a, b) = self.project.curved_arrow_points(from, to, bend);
+        let a = from
+            .attached
+            .and_then(|id| self.project.element(id))
+            .filter(|e| matches!(e.drawing, Drawing::Text { .. }))
+            .and_then(|e| self.bounds(e))
+            .map(|r| self.world(r.right_center()))
+            .unwrap_or(a);
+        wire_curve(
+            self.screen(a),
+            self.screen(b),
+            bend * self.zoom,
+            self_loop,
+            self.zoom,
+        )
+    }
+
+    fn bounds(&self, e: &Element) -> Option<Rect> {
+        match &e.drawing {
+            Drawing::Rectangle { position, size, .. } => Some(Rect::from_min_size(
+                self.screen(*position),
+                Vec2::new(size[0], size[1]) * self.zoom,
+            )),
+            Drawing::Text { position, text } => {
+                let font = e.font_size;
+                // Use font metrics, not character estimates, so selection tracks the actual ink.
+                let size = self.text_size(text, font);
+                Some(Rect::from_min_size(self.screen(*position), size))
+            }
+            Drawing::Arrow { from, to } => {
+                let _ = (from, to);
+                Some(Rect::from_points(&self.wire_points(e)).expand(4.0))
+            }
+            Drawing::Line { from, to } => {
+                Some(Rect::from_two_pos(self.screen(*from), self.screen(*to)).expand(4.0))
+            }
+            Drawing::Freehand { points } => {
+                if points.is_empty() {
+                    None
+                } else {
+                    Some(
+                        Rect::from_points(
+                            &points.iter().map(|p| self.screen(*p)).collect::<Vec<_>>(),
+                        )
+                        .expand(4.0),
+                    )
+                }
+            }
+        }
+    }
+
+    fn text_size(&self, text: &str, font: f32) -> Vec2 {
+        // Font layout is available through the current Context during every frame.
+        self.context.fonts(|f| {
+            f.layout_no_wrap(text.to_owned(), sketch_font(font * self.zoom), color(INK))
+                .size()
+        })
+    }
+
+    fn rect_hit(&self, point: Point) -> Option<Id> {
+        self.project
+            .elements
+            .iter()
+            .rev()
+            .find(|e| match &e.drawing {
+                Drawing::Rectangle { position, size, .. } => {
+                    point[0] >= position[0] - 8.0 / self.zoom
+                        && point[0] <= position[0] + size[0] + 8.0 / self.zoom
+                        && point[1] >= position[1] - 8.0 / self.zoom
+                        && point[1] <= position[1] + size[1] + 8.0 / self.zoom
+                }
+                _ => false,
+            })
+            .map(|e| e.id)
+    }
+    fn hit(&self, point: Point) -> Option<Id> {
+        let pos = self.screen(point);
+        self.project
+            .elements
+            .iter()
+            .rev()
+            .find(|e| match &e.drawing {
+                Drawing::Arrow { from, to } => {
+                    let _ = (from, to);
+                    self.wire_points(e)
+                        .windows(2)
+                        .any(|pair| distance(pos, pair[0], pair[1]) < 9.0)
+                }
+                Drawing::Line { from, to } => {
+                    distance(pos, self.screen(*from), self.screen(*to)) < 9.0
+                }
+                Drawing::Freehand { points } => points
+                    .windows(2)
+                    .any(|ps| distance(pos, self.screen(ps[0]), self.screen(ps[1])) < 9.0),
+                _ => {
+                    self.bounds(e).is_some_and(|r| r.expand(4.0).contains(pos))
+                        || self.annotation_bounds(e).is_some_and(|r| r.contains(pos))
+                }
+            })
+            .map(|e| e.id)
+    }
+
+    fn click(&mut self, ctx: &egui::Context, point: Point) {
+        if self.tool == Tool::Hand {
+            return;
+        }
+        if let Some(id) = self.plus_hit(point) {
+            self.parameter_menu = if self.parameter_menu == Some(id) {
+                None
+            } else {
+                Some(id)
+            };
+            return;
+        }
+        if let Some((id, param)) = self.ghost_hit(point) {
+            self.toggle_parameter(id, param);
+            return;
+        }
+        self.parameter_menu = None;
+        if self.tool == Tool::Select {
+            if let Some((id, amount)) = self.transpose_hit(self.screen(point)) {
+                self.transpose_roll(id, amount);
+                return;
+            }
+            if let Some((id, kind)) = self.instrument_hit(self.screen(point)) {
+                self.close_inspector();
+                self.selection = [id].into_iter().collect();
+                if kind == Kind::PianoRoll {
+                    self.start_roll(ctx, id, self.screen(point));
+                    self.end_drag(ctx);
+                } else if kind == Kind::Pan {
+                    let before = self.project.clone();
+                    self.update_visual(id, Param::Pan, self.screen(point));
+                    self.history.record(before, &self.project);
+                }
+                return;
+            }
+        }
+        if self.tool == Tool::Select && self.click_step_rows(self.screen(point)) {
+            return;
+        }
+        if self.tool == Tool::Select {
+            if let Some((id, param)) = self.parameter_hit(point) {
+                if self
+                    .project
+                    .element(id)
+                    .and_then(Element::module)
+                    .is_some_and(|m| m.kind == Kind::Clock && param == Param::Frequency)
+                {
+                    self.begin_inline(id, InlineTarget::Parameter(param));
+                    return;
+                }
+            }
+            if let Some((id, param)) = self.visual_hit(self.screen(point)) {
+                let before = self.project.clone();
+                self.update_visual(id, param, self.screen(point));
+                self.history.record(before, &self.project);
+                return;
+            }
+        }
+        let hit = self.hit(point);
+        if self.tool == Tool::Select {
+            if let Some((id, index)) = self.step_hit(self.screen(point)).filter(|(id, _)| {
+                ctx.input(|i| i.modifiers.alt)
+                    || self
+                        .project
+                        .element(*id)
+                        .and_then(Element::module)
+                        .is_some_and(|m| m.pattern.gate_grid)
+            }) {
+                let before = self.project.clone();
+                if let Some(text) = self.project.element_mut(id).and_then(Element::text_mut) {
+                    if let Some(m) = parser::parse(text) {
+                        let mut p = (*m.pattern).clone();
+                        p.count = m.length.round().clamp(1.0, 32.0) as usize;
+                        p.enabled[index] = !p.enabled[index];
+                        exaclibre::sequence::write_pattern(text, &p, "GATES");
+                    }
+                }
+                self.history.record(before, &self.project);
+                return;
+            }
+        }
+        if self.tool == Tool::Select {
+            if let Some((id, param)) = self.parameter_hit(point) {
+                self.selection = [id].into_iter().collect();
+                let _ = param;
+                return;
+            }
+        }
+        if self.tool == Tool::Text {
+            if let Some(id) = self.rect_hit(point).or(hit.filter(|&id| {
+                matches!(
+                    self.project.element(id).map(|e| &e.drawing),
+                    Some(Drawing::Text { .. })
+                )
+            })) {
+                self.edit_label(id);
+            } else {
+                let before = self.project.clone();
+                let id = self.project.add(
+                    Drawing::Text {
+                        position: point,
+                        text: String::new(),
+                    },
+                    self.color,
+                );
+                self.history.record(before, &self.project);
+                self.edit_label(id);
+            }
+            self.tool = Tool::Select;
+        } else if self.tool == Tool::Select {
+            self.close_inspector();
+            if !ctx.input(|i| i.modifiers.shift) {
+                self.selection.clear();
+            }
+            if let Some(id) = hit {
+                if !self.selection.insert(id) {
+                    self.selection.remove(&id);
+                }
+            }
+        }
+    }
+
+    fn begin_drag(&mut self, ctx: &egui::Context, pos: Pos2) {
+        let point = self.world(pos);
+        if self.tool == Tool::Hand || ctx.input(|i| i.pointer.middle_down()) {
+            self.gesture = Some(Gesture::Pan {
+                start: pos,
+                pan: self.pan,
+            });
+            return;
+        }
+        if self.tool == Tool::Select {
+            if self.transpose_hit(pos).is_some() {
+                return;
+            }
+            let bend = self.selection.iter().find_map(|id| {
+                self.project.element(*id).and_then(|e| {
+                    if !matches!(e.drawing, Drawing::Arrow { .. }) {
+                        return None;
+                    }
+                    let points = self.wire_points(e);
+                    (points[points.len() / 2].distance(pos) < 14.0).then_some(e.id)
+                })
+            });
+            if let Some(id) = bend {
+                self.gesture = Some(Gesture::Bend {
+                    id,
+                    start: point,
+                    before: self.project.clone(),
+                });
+                return;
+            }
+        }
+        if self.plus_hit(point).is_some() || self.ghost_hit(point).is_some() {
+            return;
+        }
+        self.close_inspector();
+        if self.tool == Tool::Select {
+            let endpoint = self.selection.iter().find_map(|id| {
+                let e = self.project.element(*id)?;
+                if !matches!(e.drawing, Drawing::Arrow { .. }) {
+                    return None;
+                }
+                let points = self.wire_points(e);
+                if points[0].distance(pos) <= 10.0 {
+                    Some((*id, true))
+                } else if points.last()?.distance(pos) <= 10.0 {
+                    Some((*id, false))
+                } else {
+                    None
+                }
+            });
+            if let Some((id, source)) = endpoint {
+                self.gesture = Some(Gesture::Rewire {
+                    id,
+                    source,
+                    before: self.project.clone(),
+                });
+                return;
+            }
+            if let Some((id, parameter)) = self.parameter_hit(point) {
+                if ctx.input(|i| i.modifiers.command || i.modifiers.ctrl) {
+                    self.gesture = Some(Gesture::ParameterMove {
+                        id,
+                        parameter,
+                        start: point,
+                        before: self.project.clone(),
+                    });
+                    return;
+                }
+                if let Some(module) = self
+                    .graph
+                    .nodes
+                    .iter()
+                    .find(|n| n.id == id)
+                    .map(|n| &n.module)
+                {
+                    self.gesture = Some(Gesture::Parameter {
+                        id,
+                        parameter,
+                        previous: pos,
+                        value: parameter.value(module),
+                        before: self.project.clone(),
+                    });
+                    return;
+                }
+            }
+            if let Some((id, index)) = self.resonator_hit(pos) {
+                let original = self.project.element(id).unwrap().module().unwrap().modes[index];
+                self.selection = [id].into_iter().collect();
+                self.gesture = Some(Gesture::Resonator {
+                    id,
+                    index,
+                    origin: pos,
+                    original,
+                    decay: ctx.input(|i| i.modifiers.shift),
+                    before: self.project.clone(),
+                });
+                return;
+            }
+            if let Some((id, kind)) = self.instrument_hit(pos) {
+                self.selection = [id].into_iter().collect();
+                match kind {
+                    Kind::Keyboard => self.gesture = Some(Gesture::Keys),
+                    Kind::PianoRoll => self.start_roll(ctx, id, pos),
+                    Kind::Pan => {
+                        self.gesture = Some(Gesture::Visual {
+                            id,
+                            parameter: Param::Pan,
+                            before: self.project.clone(),
+                        });
+                        self.update_visual(id, Param::Pan, pos);
+                    }
+                    _ => {}
+                }
+                return;
+            }
+            if let Some((id, parameter)) = self.visual_hit(pos) {
+                self.gesture = Some(Gesture::Visual {
+                    id,
+                    parameter,
+                    before: self.project.clone(),
+                });
+                self.update_visual(id, parameter, pos);
+                return;
+            }
+            if let Some((id, index)) = self.step_hit(pos) {
+                let fill = self
+                    .project
+                    .element(id)
+                    .and_then(Element::module)
+                    .filter(|m| m.pattern.gate_grid)
+                    .map(|m| !m.pattern.enabled[index]);
+                self.gesture = Some(Gesture::Pattern {
+                    id,
+                    fill,
+                    previous: pos,
+                    before: self.project.clone(),
+                });
+                return;
+            }
+            if let Some(from) = self.output_hit(pos) {
+                self.tool = Tool::Arrow;
+                self.gesture = Some(Gesture::Draw {
+                    start: point,
+                    current: point,
+                    points: vec![point],
+                    from: Some(from),
+                });
+                return;
+            }
+            let resize = self.selection.iter().find_map(|id| {
+                self.project
+                    .element(*id)
+                    .filter(|e| matches!(e.drawing, Drawing::Rectangle { .. }))
+                    .and_then(|e| {
+                        self.bounds(e)
+                            .filter(|r| (r.right_bottom() + Vec2::splat(7.0)).distance(pos) < 13.0)
+                            .map(|_| e.id)
+                    })
+            });
+            if let Some(id) = resize {
+                self.gesture = Some(Gesture::Resize {
+                    id,
+                    start: point,
+                    before: self.project.clone(),
+                });
+            } else if let Some(id) = self.hit(point) {
+                if !self.selection.contains(&id) {
+                    if !ctx.input(|i| i.modifiers.shift) {
+                        self.selection.clear();
+                    }
+                    self.selection.insert(id);
+                }
+                self.gesture = Some(Gesture::Move {
+                    start: point,
+                    before: self.project.clone(),
+                });
+            } else {
+                self.gesture = Some(Gesture::Marquee {
+                    start: point,
+                    current: point,
+                    additive: ctx.input(|i| i.modifiers.shift),
+                });
+            }
+        } else if self.tool != Tool::Text {
+            self.gesture = Some(Gesture::Draw {
+                start: point,
+                current: point,
+                points: vec![point],
+                from: self
+                    .output_hit(pos)
+                    .or_else(|| self.source_at(point).map(|id| (id, Output::Main))),
+            });
+        }
+    }
+
+    fn update_drag(&mut self, pos: Pos2) {
+        if matches!(self.gesture, Some(Gesture::Resonator { .. })) {
+            self.drag_resonator(pos);
+            return;
+        }
+        if matches!(self.gesture, Some(Gesture::Keys)) {
+            return;
+        }
+        if matches!(self.gesture, Some(Gesture::Roll { .. })) {
+            self.drag_roll(pos);
+            return;
+        }
+        let point = self.world(pos);
+        let target = self.target_at(point);
+        let source_hit = self
+            .output_hit(pos)
+            .or_else(|| self.source_at(point).map(|id| (id, Output::Main)));
+        let source = Endpoint {
+            output: source_hit.map(|p| p.1).unwrap_or_default(),
+            position: point,
+            attached: source_hit.map(|p| p.0),
+            parameter: None,
+        };
+        if let Some(Gesture::Visual { id, parameter, .. }) = &self.gesture {
+            let (id, param) = (*id, *parameter);
+            let toggle = self
+                .project
+                .element(id)
+                .and_then(|e| match &e.drawing {
+                    Drawing::Rectangle { text, .. } => text.lines().next(),
+                    _ => None,
+                })
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case("TOGGLE"));
+            if !toggle {
+                self.update_visual(id, param, pos);
+            }
+            return;
+        }
+        if let Some(Gesture::Parameter {
+            id,
+            parameter,
+            previous,
+            value,
+            ..
+        }) = &mut self.gesture
+        {
+            let fine = self.context.input(|i| i.modifiers.shift);
+            let kind = self
+                .project
+                .element(*id)
+                .and_then(|e| e.module())
+                .map(|m| m.kind)
+                .unwrap_or(Kind::Osc);
+            *value = scrub_for_kind(kind, *parameter, *value, pos.x - previous.x, fine);
+            *previous = pos;
+            let written = parameter.edit_value(kind, *value);
+            if let Some(text) = self.project.element_mut(*id).and_then(Element::text_mut) {
+                parameter.write(text, written);
+            }
+            return;
+        }
+        if let Some(Gesture::Pattern { id, previous, .. }) = &self.gesture {
+            let (id, previous) = (*id, *previous);
+            self.draw_pattern(id, previous, pos);
+            if let Some(Gesture::Pattern { previous, .. }) = &mut self.gesture {
+                *previous = pos;
+            }
+            return;
+        }
+        match &mut self.gesture {
+            Some(Gesture::ParameterMove {
+                id,
+                parameter,
+                start,
+                before,
+            }) => {
+                let original = before
+                    .element(*id)
+                    .and_then(|e| e.parameter_offsets.iter().find(|(p, _)| p == parameter))
+                    .map(|(_, p)| *p)
+                    .unwrap_or([0.0; 2]);
+                if let Some(e) = self.project.element_mut(*id) {
+                    e.parameter_offsets.retain(|(p, _)| p != parameter);
+                    e.parameter_offsets.push((
+                        *parameter,
+                        [
+                            original[0] + point[0] - start[0],
+                            original[1] + point[1] - start[1],
+                        ],
+                    ));
+                }
+            }
+            Some(
+                Gesture::Keys
+                | Gesture::Roll { .. }
+                | Gesture::Parameter { .. }
+                | Gesture::Pattern { .. }
+                | Gesture::Visual { .. }
+                | Gesture::Resonator { .. },
+            ) => {}
+            Some(Gesture::Rewire {
+                id,
+                source: is_source,
+                ..
+            }) => {
+                if let Some(e) = self.project.element_mut(*id) {
+                    if let Drawing::Arrow { from, to } = &mut e.drawing {
+                        if *is_source {
+                            *from = source;
+                        } else {
+                            if to.parameter != target.parameter {
+                                e.amount =
+                                    target.parameter.map(Param::default_amount).unwrap_or(1.0);
+                                e.offset = 0.0;
+                                e.mapping = Mapping::Linear;
+                            }
+                            *to = target;
+                        }
+                    }
+                }
+            }
+            Some(Gesture::Pan { start, pan }) => self.pan = *pan + (pos - *start),
+            Some(Gesture::Move { start, before }) => {
+                let delta = [point[0] - start[0], point[1] - start[1]];
+                for e in &mut self.project.elements {
+                    if self.selection.contains(&e.id) {
+                        if let Some(original) = before.element(e.id) {
+                            *e = original.clone();
+                            e.translate(delta);
+                        }
+                    }
+                }
+            }
+            Some(Gesture::Bend { id, start, before }) => {
+                if let Some(original) = before.element(*id) {
+                    if let Drawing::Arrow { from, to } = &original.drawing {
+                        let (a, b) = before.arrow_points(from, to);
+                        let d = Vec2::new(b[0] - a[0], b[1] - a[1]).normalized();
+                        let n = Vec2::new(-d.y, d.x);
+                        let amount =
+                            Vec2::new(point[0] - start[0], point[1] - start[1]).dot(n) / 0.75;
+                        if let Some(e) = self.project.element_mut(*id) {
+                            e.bend = (original.bend + amount).clamp(-2000.0, 2000.0);
+                        }
+                    }
+                }
+            }
+            Some(Gesture::Resize { id, start, before }) => {
+                if let Some(Element {
+                    drawing: Drawing::Rectangle { size: original, .. },
+                    ..
+                }) = before.element(*id)
+                {
+                    let minimum = if before
+                        .element(*id)
+                        .and_then(Element::module)
+                        .is_some_and(|m| m.kind == Kind::PianoRoll)
+                    {
+                        [650., 370.]
+                    } else {
+                        [70., 55.]
+                    };
+                    if let Some(Element {
+                        drawing: Drawing::Rectangle { size, .. },
+                        ..
+                    }) = self.project.element_mut(*id)
+                    {
+                        *size = [
+                            (original[0] + point[0] - start[0]).max(minimum[0]),
+                            (original[1] + point[1] - start[1]).max(minimum[1]),
+                        ];
+                    }
+                }
+            }
+            Some(Gesture::Draw {
+                current, points, ..
+            }) => {
+                *current = point;
+                if points
+                    .last()
+                    .is_none_or(|p| (p[0] - point[0]).hypot(p[1] - point[1]) > 1.5 / self.zoom)
+                    && points.len() < 50000
+                {
+                    points.push(point);
+                }
+            }
+            Some(Gesture::Marquee { current, .. }) => *current = point,
+            None => {}
+        }
+    }
+
+    fn end_drag(&mut self, _ctx: &egui::Context) {
+        match self.gesture.take() {
+            Some(Gesture::Rewire { id, before, .. }) => {
+                exaclibre::graph::interpret_new_connection(&mut self.project, id);
+                self.history.record(before, &self.project);
+            }
+            Some(
+                Gesture::Move { before, .. }
+                | Gesture::Roll { before, .. }
+                | Gesture::Visual { before, .. }
+                | Gesture::Resonator { before, .. }
+                | Gesture::ParameterMove { before, .. }
+                | Gesture::Parameter { before, .. }
+                | Gesture::Pattern { before, .. }
+                | Gesture::Resize { before, .. }
+                | Gesture::Bend { before, .. },
+            ) => self.history.record(before, &self.project),
+            Some(Gesture::Marquee {
+                start,
+                current,
+                additive,
+            }) => {
+                if !additive {
+                    self.selection.clear();
+                }
+                let rect = Rect::from_two_pos(self.screen(start), self.screen(current));
+                let ids: Vec<_> = self
+                    .project
+                    .elements
+                    .iter()
+                    .filter(|e| self.bounds(e).is_some_and(|r| rect.contains_rect(r)))
+                    .map(|e| e.id)
+                    .collect();
+                self.selection.extend(ids);
+            }
+            Some(Gesture::Draw {
+                start,
+                current,
+                points,
+                from,
+            }) => {
+                if (start[0] - current[0]).hypot(start[1] - current[1]) < 3.0
+                    && self.tool != Tool::Pencil
+                {
+                    return;
+                }
+                let drawing = match self.tool {
+                    Tool::Rectangle => Drawing::Rectangle {
+                        position: [start[0].min(current[0]), start[1].min(current[1])],
+                        size: [
+                            (start[0] - current[0]).abs().max(100.0),
+                            (start[1] - current[1]).abs().max(80.0),
+                        ],
+                        text: String::new(),
+                    },
+                    Tool::Arrow => Drawing::Arrow {
+                        from: Endpoint {
+                            output: from.map(|p| p.1).unwrap_or_default(),
+                            parameter: None,
+                            position: start,
+                            attached: from.map(|p| p.0),
+                        },
+                        to: self.target_at(current),
+                    },
+                    Tool::Line => Drawing::Line {
+                        from: start,
+                        to: current,
+                    },
+                    Tool::Pencil => Drawing::Freehand { points },
+                    _ => return,
+                };
+                let amount = match &drawing {
+                    Drawing::Arrow { to, .. } => {
+                        to.parameter.map(Param::default_amount).unwrap_or(1.0)
+                    }
+                    _ => 1.0,
+                };
+                let pitch = if let Drawing::Arrow { from, to } = &drawing {
+                    from.output == Output::Main
+                        && matches!(to.parameter, Some(Param::Frequency | Param::Cutoff))
+                        && from
+                            .attached
+                            .and_then(|id| self.graph.nodes.iter().find(|n| n.id == id))
+                            .is_some_and(|n| {
+                                matches!(n.module.kind, Kind::Steps | Kind::Curve | Kind::Quantizer)
+                                    && n.module.pattern.mode != exaclibre::sequence::ValueMode::Raw
+                            })
+                } else {
+                    false
+                };
+                let before = self.project.clone();
+                let id = self.project.add(drawing, self.color);
+                self.project.element_mut(id).unwrap().amount = if pitch { 1.0 } else { amount };
+                if pitch {
+                    self.project.element_mut(id).unwrap().mapping = Mapping::Replace;
+                }
+                if self.tool == Tool::Arrow {
+                    exaclibre::graph::interpret_new_connection(&mut self.project, id);
+                }
+                if self.tool == Tool::Rectangle {
+                    self.project.element_mut(id).unwrap().compact = true;
+                    self.project.element_mut(id).unwrap().exposed = Some(vec![]);
+                }
+                self.history.record(before, &self.project);
+                self.selection.clear();
+                self.selection.insert(id);
+                if self.tool == Tool::Rectangle {
+                    self.tool = Tool::Select;
+                    self.edit_label(id);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn zoom_at(&mut self, anchor: Pos2, factor: f32) {
+        let world = self.world(anchor);
+        self.zoom = (self.zoom * factor).clamp(0.2, 3.0);
+        self.pan = anchor - self.canvas.min - Vec2::new(world[0], world[1]) * self.zoom;
+    }
+    fn fit(&mut self) {
+        if self.canvas.width() < 10.0 {
+            return;
+        }
+        self.zoom = 1.0;
+        self.pan = Vec2::ZERO;
+        let mut bounds = Rect::NOTHING;
+        for e in &self.project.elements {
+            if let Some(r) = self.bounds(e) {
+                bounds = bounds.union(r);
+                if let Some(notes) = self.annotation_bounds(e) {
+                    bounds = bounds.union(notes);
+                }
+            }
+        }
+        if !bounds.is_finite() || bounds.width() < 1.0 {
+            self.pan = Vec2::new(120.0, 150.0);
+            return;
+        }
+        let world_center = bounds.center() - self.canvas.min;
+        self.zoom = ((self.canvas.width() - 160.0) / bounds.width())
+            .min((self.canvas.height() - 200.0) / bounds.height())
+            .clamp(0.2, 1.15);
+        self.pan = self.canvas.size() * 0.5 + Vec2::new(0.0, 30.0) - world_center * self.zoom;
+    }
+
+    fn delete(&mut self) {
+        self.close_inspector();
+        let before = self.project.clone();
+        self.project.elements.retain(|e| {
+            !self.selection.contains(&e.id)
+                && match &e.drawing {
+                    Drawing::Arrow { from, to } => {
+                        !from.attached.is_some_and(|id| self.selection.contains(&id))
+                            && !to.attached.is_some_and(|id| self.selection.contains(&id))
+                    }
+                    _ => true,
+                }
+        });
+        self.history.record(before, &self.project);
+        self.selection.clear();
+    }
+    fn undo(&mut self) {
+        self.close_inspector();
+        self.gesture = None;
+        self.history.undo(&mut self.project);
+        self.selection.clear();
+    }
+    fn redo(&mut self) {
+        self.close_inspector();
+        self.gesture = None;
+        self.history.redo(&mut self.project);
+        self.selection.clear();
+    }
+    fn copy(&mut self, ctx: &egui::Context, cut: bool) {
+        let mut clip = Project::empty();
+        clip.elements = self
+            .project
+            .elements
+            .iter()
+            .filter(|e| {
+                self.selection.contains(&e.id)
+                    || match &e.drawing {
+                        Drawing::Arrow { from, to } => {
+                            from.attached.is_some_and(|id| self.selection.contains(&id))
+                                && to.attached.is_some_and(|id| self.selection.contains(&id))
+                        }
+                        _ => false,
+                    }
+            })
+            .cloned()
+            .collect();
+        if clip.elements.is_empty() {
+            return;
+        }
+        clip.next_id = self.project.next_id;
+        for e in &mut clip.elements {
+            if let Drawing::Arrow { from, to } = &mut e.drawing {
+                let (a, b) = self.project.arrow_points(from, to);
+                if !from.attached.is_some_and(|id| self.selection.contains(&id)) {
+                    from.attached = None;
+                    from.position = a;
+                }
+                if !to.attached.is_some_and(|id| self.selection.contains(&id)) {
+                    to.attached = None;
+                    to.position = b;
+                }
+            }
+        }
+        if let Ok(json) = serde_json::to_string(&clip) {
+            ctx.copy_text(format!("exaclibre-clipboard:{json}"));
+        }
+        self.clipboard = Some(clip);
+        if cut {
+            self.delete();
+        }
+    }
+    fn paste(&mut self, ctx: &egui::Context, text: Option<&str>) {
+        self.close_inspector();
+        let external = text
+            .and_then(|s| s.strip_prefix("exaclibre-clipboard:"))
+            .and_then(|s| project::decode(s).ok());
+        let clip = if let Some(p) = external {
+            Some(p)
+        } else if text.is_none() {
+            self.clipboard.clone()
+        } else {
+            None
+        };
+        let before = self.project.clone();
+        self.selection.clear();
+        if let Some(mut clip) = clip {
+            let mut map = HashMap::new();
+            for e in &clip.elements {
+                map.insert(e.id, self.project.next_id);
+                self.project.next_id += 1;
+            }
+            for e in &mut clip.elements {
+                e.id = map[&e.id];
+                e.translate([28.0, 28.0]);
+                if let Drawing::Arrow { from, to } = &mut e.drawing {
+                    from.attached = from.attached.and_then(|id| map.get(&id).copied());
+                    to.attached = to.attached.and_then(|id| map.get(&id).copied());
+                }
+                self.selection.insert(e.id);
+            }
+            self.clipboard = Some(clip.clone());
+            self.project.elements.extend(clip.elements);
+        } else if let Some(text) = text.filter(|s| !s.is_empty() && s.len() <= 10000) {
+            let position = self.world(
+                ctx.input(|i| i.pointer.hover_pos())
+                    .filter(|p| self.canvas.contains(*p))
+                    .unwrap_or(self.canvas.center()),
+            );
+            let id = self.project.add(
+                Drawing::Text {
+                    position,
+                    text: text.into(),
+                },
+                self.color,
+            );
+            self.selection.insert(id);
+        }
+        self.history.record(before, &self.project);
+    }
+
+    fn keyboard(&mut self, ctx: &egui::Context) {
+        let typing = ctx.wants_keyboard_input();
+        let toggle = ctx.input_mut(|i| {
+            if typing{return false;}
+            let toggle = i.events.iter().any(|event| matches!(event, egui::Event::Key {
+                key: Key::Space, pressed: true, repeat: false, modifiers, ..
+            } if modifiers.is_none()));
+            let space = i.events.iter().any(|event| matches!(event, egui::Event::Key {
+                key: Key::Space, pressed: true, modifiers, ..
+            } if modifiers.is_none()));
+            if space {
+                i.events.retain(|event| !matches!(event, egui::Event::Key { key: Key::Space, modifiers, .. } if modifiers.is_none())
+                    && !matches!(event, egui::Event::Text(text) if text == " "));
+            }
+            toggle
+        });
+        if toggle {
+            self.toggle_playback(ctx);
+        }
+        if self.confirm.is_some() {
+            return;
+        }
+        if self.inline_edit.is_some()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+        {
+            self.inline_edit = None;
+            return;
+        }
+        let typing = ctx.wants_keyboard_input();
+        let command = egui::Modifiers::COMMAND;
+        let shift_command = egui::Modifiers {
+            shift: true,
+            ..command
+        };
+        if ctx.input_mut(|i| i.consume_key(shift_command, Key::S)) {
+            self.save(ctx, true);
+        } else if ctx.input_mut(|i| i.consume_key(command, Key::S)) {
+            self.save(ctx, false);
+        }
+        if ctx.input_mut(|i| i.consume_key(command, Key::O)) {
+            self.request(PendingAction::Open);
+        }
+        if ctx.input_mut(|i| i.consume_key(command, Key::N)) {
+            self.request(PendingAction::New);
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+            if let Some(
+                Gesture::Move { before, .. }
+                | Gesture::Roll { before, .. }
+                | Gesture::Visual { before, .. }
+                | Gesture::Resonator { before, .. }
+                | Gesture::ParameterMove { before, .. }
+                | Gesture::Parameter { before, .. }
+                | Gesture::Pattern { before, .. }
+                | Gesture::Rewire { before, .. }
+                | Gesture::Resize { before, .. }
+                | Gesture::Bend { before, .. },
+            ) = self.gesture.take()
+            {
+                self.project = before;
+            }
+            self.close_inspector();
+            self.press_origin = None;
+            self.selection.clear();
+            self.tool = Tool::Select;
+            self.help = false;
+            self.parameter_menu = None;
+        }
+        if typing {
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(shift_command, Key::Z) || i.consume_key(command, Key::Y))
+        {
+            self.redo();
+        } else if ctx.input_mut(|i| i.consume_key(command, Key::Z)) {
+            self.undo();
+        }
+        if ctx.input_mut(|i| i.consume_key(command, Key::A)) {
+            self.selection = self.project.elements.iter().map(|e| e.id).collect();
+        }
+        if ctx.input_mut(|i| i.consume_key(command, Key::D)) {
+            self.copy(ctx, false);
+            self.paste(ctx, None);
+        }
+        let events = ctx.input(|i| i.events.clone());
+        for event in events {
+            match event {
+                egui::Event::Copy => self.copy(ctx, false),
+                egui::Event::Cut => self.copy(ctx, true),
+                egui::Event::Paste(text) => self.paste(ctx, Some(&text)),
+                _ => {}
+            }
+        }
+        if ctx.input(|i| i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)) {
+            self.delete();
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::Num1)) {
+            self.fit();
+        }
+        if self.inspector.is_none()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter))
+        {
+            if let Some(&id) = self.selection.iter().next() {
+                self.edit_label(id);
+            }
+        }
+        if self.selected_keyboard().is_none()
+            && !ctx.input(|i| i.modifiers.command || i.modifiers.ctrl || i.modifiers.alt)
+        {
+            for (key, tool) in [
+                (Key::V, Tool::Select),
+                (Key::Num1, Tool::Select),
+                (Key::H, Tool::Hand),
+                (Key::Num2, Tool::Hand),
+                (Key::R, Tool::Rectangle),
+                (Key::Num3, Tool::Rectangle),
+                (Key::A, Tool::Arrow),
+                (Key::Num4, Tool::Arrow),
+                (Key::T, Tool::Text),
+                (Key::Num5, Tool::Text),
+                (Key::P, Tool::Pencil),
+                (Key::Num6, Tool::Pencil),
+                (Key::L, Tool::Line),
+                (Key::Num7, Tool::Line),
+            ] {
+                if ctx.input(|i| i.key_pressed(key)) {
+                    self.close_inspector();
+                    self.tool = tool;
+                }
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::F1)) {
+            self.help = !self.help;
+        }
+    }
+
+    fn visual_rect(&self, id: Id) -> Option<Rect> {
+        let e = self.project.element(id)?;
+        let m = e.module()?;
+        if !matches!(m.kind, Kind::Adsr | Kind::Mix | Kind::Dc) {
+            return None;
+        }
+        let r = self.bounds(e)?;
+        Some(Rect::from_min_max(
+            r.min + Vec2::new(12.0, 32.0) * self.zoom,
+            r.max - Vec2::new(12.0, 23.0) * self.zoom,
+        ))
+    }
+    fn envelope_handles(&self, r: Rect, m: &parser::Module) -> [(Param, Pos2); 4] {
+        let time = |v: f32| ((v.max(0.001) / 0.001).ln() / 10000.0_f32.ln()).clamp(0.0, 1.0);
+        [
+            (
+                Param::Attack,
+                Pos2::new(r.left() + r.width() * 0.25 * time(m.attack), r.top()),
+            ),
+            (
+                Param::Decay,
+                Pos2::new(
+                    r.left() + r.width() * (0.25 + 0.25 * time(m.decay)),
+                    r.bottom() - r.height() * m.sustain,
+                ),
+            ),
+            (
+                Param::Sustain,
+                Pos2::new(
+                    r.left() + r.width() * 0.64,
+                    r.bottom() - r.height() * m.sustain,
+                ),
+            ),
+            (
+                Param::Release,
+                Pos2::new(
+                    r.left() + r.width() * (0.75 + 0.25 * time(m.release)),
+                    r.bottom(),
+                ),
+            ),
+        ]
+    }
+    fn visual_hit(&self, pos: Pos2) -> Option<(Id, Param)> {
+        self.project.elements.iter().rev().find_map(|e| {
+            let m = e.module()?;
+            let r = self.visual_rect(e.id)?;
+            if r.height() < 8.0 || !r.expand(8.0).contains(pos) {
+                return None;
+            }
+            if m.kind == Kind::Dc {
+                return Some((e.id, Param::Value));
+            }
+            if m.kind == Kind::Mix {
+                let i = (((pos.x - r.left()) / r.width() * 4.0) as usize).min(3);
+                Some((
+                    e.id,
+                    [Param::LevelA, Param::LevelB, Param::LevelC, Param::LevelD][i],
+                ))
+            } else {
+                self.envelope_handles(r, &m)
+                    .into_iter()
+                    .min_by(|a, b| a.1.distance(pos).total_cmp(&b.1.distance(pos)))
+                    .map(|(param, _)| (e.id, param))
+            }
+        })
+    }
+    fn update_visual(&mut self, id: Id, param: Param, pos: Pos2) {
+        if param == Param::Pan {
+            if let Some(r) = self.instrument_rect(id) {
+                let value = ((pos.x - r.left()) / r.width() * 2. - 1.).clamp(-1., 1.);
+                if let Some(text) = self.project.element_mut(id).and_then(Element::text_mut) {
+                    param.write(text, value);
+                }
+            }
+            return;
+        }
+        let Some(r) = self.visual_rect(id) else {
+            return;
+        };
+        if r.height() < 8.0 {
+            return;
+        }
+        let Some(text) = self.project.element_mut(id).and_then(Element::text_mut) else {
+            return;
+        };
+        let Some(m) = parser::parse(text) else {
+            return;
+        };
+        let y = ((r.bottom() - pos.y) / r.height()).clamp(0.0, 1.0);
+        if m.kind == Kind::Dc {
+            let toggle = text
+                .lines()
+                .next()
+                .is_some_and(|s| s.trim().eq_ignore_ascii_case("TOGGLE"));
+            param.write(
+                text,
+                if toggle {
+                    if m.value >= 0.5 {
+                        0.0
+                    } else {
+                        1.0
+                    }
+                } else {
+                    y
+                },
+            );
+            return;
+        }
+        if m.kind == Kind::Mix {
+            param.write(text, y * 4.0 - 2.0);
+            return;
+        }
+        let x = ((pos.x - r.left()) / r.width()).clamp(0.0, 1.0);
+        let frac = match param {
+            Param::Attack => x / 0.25,
+            Param::Decay => (x - 0.25) / 0.25,
+            Param::Release => (x - 0.75) / 0.25,
+            _ => 0.0,
+        }
+        .clamp(0.0, 1.0);
+        if param == Param::Sustain {
+            param.write(text, y);
+        } else {
+            param.write(text, 0.001 * 10000.0_f32.powf(frac));
+        }
+        if param == Param::Decay {
+            Param::Sustain.write(text, y);
+        }
+    }
+    fn paint_visual(&self, p: &egui::Painter, e: &Element) {
+        let Some(m) = e.module() else {
+            return;
+        };
+        let Some(r) = self.visual_rect(e.id) else {
+            return;
+        };
+        if r.height() < 8.0 || r.width() < 8.0 {
+            return;
+        }
+        let p = p.with_clip_rect(self.bounds(e).unwrap().shrink(4.0 * self.zoom));
+        if m.kind == Kind::Dc {
+            self.paint_control(&p, e, r, m.value);
+            return;
+        }
+        if m.kind == Kind::Mix {
+            for (i, param) in [Param::LevelA, Param::LevelB, Param::LevelC, Param::LevelD]
+                .into_iter()
+                .enumerate()
+            {
+                let x = r.left() + r.width() * (i as f32 + 0.5) / 4.0;
+                let value = param.value(&m);
+                let y = r.bottom() - (value.clamp(-2.0, 2.0) + 2.0) / 4.0 * r.height();
+                p.line_segment(
+                    [Pos2::new(x, r.top()), Pos2::new(x, r.bottom())],
+                    Stroke::new(1.0, MUTED),
+                );
+                p.line_segment(
+                    [
+                        Pos2::new(x - 6.0 * self.zoom, r.bottom() - r.height() * 0.75),
+                        Pos2::new(x + 6.0 * self.zoom, r.bottom() - r.height() * 0.75),
+                    ],
+                    Stroke::new(1.0, color(INK)),
+                );
+                p.line_segment(
+                    [Pos2::new(x, r.center().y), Pos2::new(x, y)],
+                    Stroke::new(3.0 * self.zoom, color(PARAMETER)),
+                );
+                rough_rect(
+                    &p,
+                    Rect::from_center_size(Pos2::new(x, y), Vec2::new(20.0, 7.0) * self.zoom),
+                    Stroke::new(1.4, color(INK)),
+                    i as u64,
+                );
+                p.text(
+                    Pos2::new(x, r.bottom() + 6.0 * self.zoom),
+                    Align2::CENTER_TOP,
+                    format!("{} {value:.2}", ["A", "B", "C", "D"][i]),
+                    FontId::proportional(10.0 * self.zoom),
+                    color(INK),
+                );
+            }
+        } else {
+            let handles = self.envelope_handles(r, &m);
+            let mut points = vec![r.left_bottom()];
+            points.extend(handles.iter().map(|(_, point)| *point));
+            p.add(egui::Shape::line(
+                points,
+                Stroke::new(1.7 * self.zoom, color(MINT)),
+            ));
+            for (i, (param, at)) in handles.into_iter().enumerate() {
+                p.circle_filled(at, 3.5 * self.zoom, color(PARAMETER));
+                p.text(
+                    Pos2::new(
+                        r.left() + r.width() * (i as f32 + 0.5) / 4.0,
+                        r.bottom() + 7.0 * self.zoom,
+                    ),
+                    Align2::CENTER_TOP,
+                    format!("{} {}", ["A", "D", "S", "R"][i], param.format_value(&m)),
+                    FontId::proportional(9.5 * self.zoom),
+                    color(INK),
+                );
+            }
+        }
+    }
+    fn pattern_rect(&self, id: Id) -> Option<Rect> {
+        let e = self.project.element(id)?;
+        let Drawing::Rectangle { text, .. } = &e.drawing else {
+            return None;
+        };
+        let m = parser::parse(text)?;
+        if !matches!(m.kind, Kind::Steps | Kind::Curve | Kind::Scope) {
+            return None;
+        }
+        let r = self.bounds(e)?;
+        if m.kind == Kind::Steps {
+            return Some(Rect::from_min_size(
+                r.min + Vec2::new(12.0, 34.0) * self.zoom,
+                Vec2::new(
+                    (r.width() - 70.0 * self.zoom).max(1.0),
+                    m.step_first_height(r.height() / self.zoom) * self.zoom,
+                ),
+            ));
+        }
+        Some(Rect::from_min_max(
+            r.min + Vec2::new(12.0, 34.0) * self.zoom,
+            r.max - Vec2::new(if m.kind == Kind::Scope { 12.0 } else { 58.0 }, 16.0) * self.zoom,
+        ))
+    }
+    fn gate_cell(r: Rect, count: usize, i: usize) -> Rect {
+        Rect::from_min_size(
+            r.min + Vec2::new(r.width() * i as f32 / count as f32, 0.0),
+            Vec2::new(r.width() / count as f32, r.height()),
+        )
+        .shrink(2.0)
+    }
+    fn step_hit(&self, pos: Pos2) -> Option<(Id, usize)> {
+        self.project.elements.iter().rev().find_map(|e| {
+            let Drawing::Rectangle { text, .. } = &e.drawing else {
+                return None;
+            };
+            let m = parser::parse(text)?;
+            if !matches!(m.kind, Kind::Steps | Kind::Curve) {
+                return None;
+            }
+            let r = self.pattern_rect(e.id)?;
+            if !r.contains(pos) {
+                return None;
+            }
+            let count = if m.kind == Kind::Steps {
+                m.length.round().clamp(1.0, 32.0) as usize
+            } else {
+                m.pattern.count
+            };
+            if m.pattern.gate_grid {
+                return (0..count)
+                    .find(|&i| Self::gate_cell(r, count, i).contains(pos))
+                    .map(|i| (e.id, i));
+            }
+            Some((
+                e.id,
+                (((pos.x - r.left()) / r.width() * count as f32) as usize).min(count - 1),
+            ))
+        })
+    }
+    fn paint_pattern(&self, p: &egui::Painter, e: &Element) {
+        let Drawing::Rectangle { text, .. } = &e.drawing else {
+            return;
+        };
+        let Some(m) = parser::parse(text) else {
+            return;
+        };
+        let Some(r) = self.pattern_rect(e.id) else {
+            return;
+        };
+        let monitor = self.audio.as_ref().and_then(|a| a.monitor(e.id));
+        if m.kind == Kind::Scope {
+            if let Some(monitor) = monitor {
+                paint_scope(p, r, &monitor);
+            } else {
+                p.text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    "Patch a signal here",
+                    FontId::proportional(12.0 * self.zoom),
+                    MUTED,
+                );
+            }
+            return;
+        }
+        let (low, high) = pattern_range(m.pattern.mode);
+        let y = |v: f32| r.bottom() - (v - low) / (high - low) * r.height();
+        let count = if m.kind == Kind::Steps {
+            m.length.round().clamp(1.0, 32.0) as usize
+        } else {
+            m.pattern.count
+        };
+        let phase = monitor
+            .as_ref()
+            .map(|m| m.value(Output::Phase))
+            .unwrap_or(0.0);
+        if m.kind == Kind::Steps && m.pattern.gate_grid {
+            for i in 0..count {
+                let cell = Self::gate_cell(r, count, i);
+                p.rect_filled(
+                    cell,
+                    3.0,
+                    if m.pattern.enabled[i] {
+                        color(MINT).gamma_multiply(0.75)
+                    } else {
+                        Color32::from_rgb(30, 34, 40)
+                    },
+                );
+                p.rect_stroke(
+                    cell,
+                    3.0,
+                    Stroke::new(
+                        if self.playing && (phase * count as f32).floor() as usize == i {
+                            2.5
+                        } else {
+                            1.0
+                        },
+                        if self.playing && (phase * count as f32).floor() as usize == i {
+                            ACCENT
+                        } else {
+                            MUTED
+                        },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                p.text(
+                    cell.center(),
+                    Align2::CENTER_CENTER,
+                    (i + 1).to_string(),
+                    FontId::proportional(11.0 * self.zoom),
+                    color(INK),
+                );
+            }
+        } else if m.kind == Kind::Steps {
+            for i in 0..count {
+                let cell = Rect::from_min_max(
+                    Pos2::new(r.left() + r.width() * i as f32 / count as f32, r.top()),
+                    Pos2::new(
+                        r.left() + r.width() * (i + 1) as f32 / count as f32 - 2.0 * self.zoom,
+                        r.bottom(),
+                    ),
+                );
+                let active = self.playing && (phase * count as f32).floor() as usize == i;
+                p.rect_filled(
+                    cell,
+                    2.0,
+                    if active {
+                        Color32::from_rgb(39, 65, 62)
+                    } else {
+                        Color32::from_rgb(26, 28, 33)
+                    },
+                );
+                let value_y = y(m.pattern.values[i]).clamp(r.top(), r.bottom());
+                let tint = if m.pattern.enabled[i] {
+                    color(MINT)
+                } else {
+                    MUTED.gamma_multiply(0.4)
+                };
+                p.rect_filled(
+                    Rect::from_min_max(
+                        Pos2::new(cell.left() + 2.0, value_y),
+                        Pos2::new(cell.right() - 2.0, r.bottom()),
+                    ),
+                    1.0,
+                    tint.gamma_multiply(0.5),
+                );
+                p.line_segment(
+                    [
+                        Pos2::new(cell.left(), value_y),
+                        Pos2::new(cell.right(), value_y),
+                    ],
+                    Stroke::new(1.4, tint),
+                );
+                let label = if !m.pattern.enabled[i] {
+                    "—".into()
+                } else if m.pattern.mode == exaclibre::sequence::ValueMode::Notes {
+                    exaclibre::sequence::note_name(m.pattern.values[i])
+                } else {
+                    format!("{:.1}", m.pattern.values[i])
+                };
+                p.text(
+                    cell.center_bottom() - Vec2::new(0.0, 2.0),
+                    Align2::CENTER_BOTTOM,
+                    label,
+                    FontId::proportional((10.0 * self.zoom).max(5.0)),
+                    color(INK),
+                );
+            }
+        } else {
+            p.rect_filled(r, 2.0, Color32::from_rgb(24, 27, 30));
+            let points = (0..=count)
+                .map(|i| {
+                    Pos2::new(
+                        r.left() + r.width() * i as f32 / count as f32,
+                        y(m.pattern.values[i % count]).clamp(r.top(), r.bottom()),
+                    )
+                })
+                .collect();
+            p.add(egui::Shape::line(points, Stroke::new(1.7, color(MINT))));
+            if self.playing {
+                let x = r.left() + phase * r.width();
+                p.line_segment(
+                    [Pos2::new(x, r.top()), Pos2::new(x, r.bottom())],
+                    Stroke::new(1.0, ACCENT),
+                );
+            }
+        }
+        let status = if self.graph.edges.iter().any(|edge| {
+            self.graph.nodes[edge.to].id == e.id && edge.parameter == Some(Param::Position)
+        }) {
+            "position driven"
+        } else if self.graph.edges.iter().any(|edge| {
+            self.graph.nodes[edge.to].id == e.id && edge.parameter == Some(Param::ClockInput)
+        }) {
+            "external clock"
+        } else {
+            if m.kind == Kind::Curve {
+                "Draw here · patch output to any blue parameter"
+            } else {
+                "Click / drag boxes · internal clock"
+            }
+        };
+        p.text(
+            if m.kind == Kind::Steps {
+                self.bounds(e).unwrap().left_bottom() + Vec2::new(12.0, -65.0) * self.zoom
+            } else {
+                r.left_bottom() + Vec2::new(0.0, 2.0)
+            },
+            Align2::LEFT_TOP,
+            status,
+            FontId::proportional(10.0 * self.zoom),
+            MUTED,
+        );
+    }
+    fn draw_pattern(&mut self, id: Id, previous: Pos2, pos: Pos2) {
+        let Some(r) = self.pattern_rect(id) else {
+            return;
+        };
+        let fill = match &self.gesture {
+            Some(Gesture::Pattern { fill, .. }) => *fill,
+            _ => None,
+        };
+        let Some(text) = self.project.element_mut(id).and_then(Element::text_mut) else {
+            return;
+        };
+        let Some(m) = parser::parse(text) else {
+            return;
+        };
+        let mut pattern = (*m.pattern).clone();
+        let count = if m.kind == Kind::Steps {
+            m.length.round().clamp(1.0, 32.0) as usize
+        } else {
+            pattern.count
+        };
+        if m.pattern.gate_grid {
+            pattern.count = count;
+            let fill = fill.unwrap_or(true);
+            let samples = previous.distance(pos).ceil().max(1.0) as usize;
+            for n in 0..=samples {
+                let point = previous.lerp(pos, n as f32 / samples as f32);
+                for i in 0..count {
+                    if Self::gate_cell(r, count, i).contains(point) {
+                        pattern.enabled[i] = fill;
+                    }
+                }
+            }
+            exaclibre::sequence::write_pattern(text, &pattern, "GATES");
+            return;
+        }
+        // Resample existing curves before drawing so untouched regions retain their shape.
+        let count = if m.kind == Kind::Curve && count < 256 {
+            let old = pattern.values;
+            for i in 0..256 {
+                let phase = i as f32 * count as f32 / 256.0;
+                let a = phase.floor() as usize;
+                pattern.values[i] = old[a] + (old[(a + 1) % count] - old[a]) * phase.fract();
+            }
+            256
+        } else {
+            count
+        };
+        pattern.count = count;
+        let index = |x: f32| {
+            (((x - r.left()) / r.width() * count as f32).floor().max(0.0) as usize).min(count - 1)
+        };
+        let (a, b) = (index(previous.x), index(pos.x));
+        let (low, high) = pattern_range(pattern.mode);
+        for i in a.min(b)..=a.max(b) {
+            let x = r.left() + r.width() * (i as f32 + 0.5) / count as f32;
+            let t = if (pos.x - previous.x).abs() < 1.0 {
+                1.0
+            } else {
+                ((x - previous.x) / (pos.x - previous.x)).clamp(0.0, 1.0)
+            };
+            let y = previous.y + (pos.y - previous.y) * t;
+            let value = low + ((r.bottom() - y) / r.height()).clamp(0.0, 1.0) * (high - low);
+            pattern.values[i] = if pattern.mode == exaclibre::sequence::ValueMode::Notes {
+                value.round()
+            } else {
+                value
+            };
+        }
+        exaclibre::sequence::write_pattern(
+            text,
+            &pattern,
+            if m.kind == Kind::Curve {
+                "POINTS"
+            } else {
+                "VALUES"
+            },
+        );
+    }
+    fn begin_inline(&mut self, id: Id, target: InlineTarget) {
+        self.finish_inline();
+        self.close_inspector();
+        let Some(m) = self.project.element(id).and_then(|e| {
+            if let Drawing::Rectangle { text, .. } = &e.drawing {
+                parser::parse(text)
+            } else {
+                None
+            }
+        }) else {
+            return;
+        };
+        let text = match target {
+            InlineTarget::Parameter(p) => format!(
+                "{}",
+                if p == Param::Frequency && m.kind == Kind::Clock {
+                    m.frequency * 60.0
+                } else {
+                    p.value(&m)
+                }
+            ),
+            InlineTarget::Step(i) => {
+                if m.pattern.mode == exaclibre::sequence::ValueMode::Notes {
+                    exaclibre::sequence::note_name(m.pattern.values[i])
+                } else {
+                    m.pattern.values[i].to_string()
+                }
+            }
+        };
+        self.inline_edit = Some(InlineEdit {
+            id,
+            target,
+            text,
+            before: self.project.clone(),
+            focus: true,
+        });
+    }
+    fn inline_ui(&mut self, ctx: &egui::Context) {
+        let Some(edit) = &self.inline_edit else {
+            return;
+        };
+        let r = match edit.target {
+            InlineTarget::Parameter(p) => self.chip_rect(edit.id, p),
+            InlineTarget::Step(_) => self.pattern_rect(edit.id),
+        };
+        let Some(r) = r else {
+            self.inline_edit = None;
+            return;
+        };
+        let mut finish = false;
+        let edit = self.inline_edit.as_mut().unwrap();
+        egui::Area::new("inline-value".into())
+            .order(egui::Order::Foreground)
+            .fixed_pos(r.left_top())
+            .show(ctx, |ui| {
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut edit.text)
+                        .desired_width(r.width().max(100.0))
+                        .font(FontId::proportional(16.0))
+                        .margin(Vec2::splat(3.0)),
+                );
+                if edit.focus {
+                    response.request_focus();
+                    if let Some(mut state) = egui::TextEdit::load_state(ctx, response.id) {
+                        state
+                            .cursor
+                            .set_char_range(Some(egui::text::CCursorRange::two(
+                                egui::text::CCursor::new(0),
+                                egui::text::CCursor::new(edit.text.chars().count()),
+                            )));
+                        state.store(ctx, response.id);
+                    }
+                    edit.focus = false;
+                } else {
+                    finish = response.lost_focus() || ctx.input(|i| i.key_pressed(Key::Enter));
+                }
+            });
+        if finish {
+            self.finish_inline();
+        }
+    }
+    fn finish_inline(&mut self) {
+        let Some(edit) = self.inline_edit.take() else {
+            return;
+        };
+        let Some(text) = self
+            .project
+            .element_mut(edit.id)
+            .and_then(Element::text_mut)
+        else {
+            return;
+        };
+        let Some(m) = parser::parse(text) else {
+            return;
+        };
+        let numeric = parse_canvas_number(&edit.text);
+        match edit.target {
+            InlineTarget::Parameter(p) => {
+                if let Some(value) = numeric {
+                    let value = if p == Param::Frequency
+                        && m.kind == Kind::Clock
+                        && !edit.text.trim().to_ascii_lowercase().ends_with("hz")
+                    {
+                        value / 60.0
+                    } else {
+                        value
+                    };
+                    p.write(text, p.edit_value(m.kind, value));
+                }
+            }
+            InlineTarget::Step(i) => {
+                let value = if m.pattern.mode == exaclibre::sequence::ValueMode::Notes {
+                    exaclibre::sequence::note_number(&edit.text).or(numeric)
+                } else {
+                    numeric
+                };
+                if let Some(value) = value {
+                    let mut pattern = (*m.pattern).clone();
+                    pattern.values[i] = value;
+                    exaclibre::sequence::write_pattern(
+                        text,
+                        &pattern,
+                        if m.kind == Kind::Curve {
+                            "POINTS"
+                        } else {
+                            "VALUES"
+                        },
+                    );
+                }
+            }
+        }
+        self.history.record(edit.before, &self.project);
+    }
+
+    fn inspector_ui(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.inspector else {
+            return;
+        };
+        let Some(element) = self.project.element(id) else {
+            self.close_inspector();
+            return;
+        };
+        if self.canvas_label {
+            let Some(r) = self.bounds(element) else {
+                return;
+            };
+            let text = match &element.drawing {
+                Drawing::Rectangle { text, .. } | Drawing::Text { text, .. } => text,
+                _ => return,
+            };
+            let rectangle = matches!(element.drawing, Drawing::Rectangle { .. });
+            let module = element.module();
+            let graphical = module.as_ref().is_some_and(|m| {
+                matches!(
+                    m.kind,
+                    Kind::Steps
+                        | Kind::Curve
+                        | Kind::Modal
+                        | Kind::Scope
+                        | Kind::Adsr
+                        | Kind::Mix
+                        | Kind::Keyboard
+                        | Kind::PianoRoll
+                        | Kind::Pan
+                        | Kind::Tts
+                ) || m.data.is_some()
+            });
+            let mut label_rect = if rectangle {
+                r.shrink(10.0 * self.zoom)
+            } else {
+                r
+            };
+            if rectangle && module.as_ref().is_some_and(|m| m.outputs().len() > 1) {
+                label_rect.max.x -= 48.0 * self.zoom;
+            }
+            let mut font_size = if !rectangle {
+                element.font_size
+            } else if graphical {
+                20.0
+            } else if element.compact && module.is_some() {
+                24.0
+            } else if text.lines().count() > 1 {
+                30.0
+            } else {
+                36.0
+            } * self.zoom;
+            let ink = color(element.color);
+            let width = if rectangle {
+                label_rect.width().max(1.0)
+            } else {
+                (self.canvas.right() - r.left()).max(80.0)
+            };
+            let measure = |font_size| {
+                ctx.fonts(|fonts| fonts.layout(text.clone(), sketch_font(font_size), ink, width))
+            };
+            let mut galley = measure(font_size);
+            if rectangle {
+                for _ in 0..12 {
+                    if galley.size().y <= label_rect.height() && galley.size().x <= width {
+                        break;
+                    }
+                    font_size *= (label_rect.height() / galley.size().y)
+                        .min(width / galley.size().x)
+                        .clamp(0.5, 0.9);
+                    galley = measure(font_size);
+                }
+            }
+            let origin = if !rectangle {
+                r.min
+            } else if graphical {
+                r.min + Vec2::splat(12.0 * self.zoom)
+            } else {
+                Pos2::new(
+                    label_rect.left(),
+                    label_rect.center().y - galley.size().y / 2.0,
+                )
+            };
+            let finish = ctx.input(|i| i.events.iter().any(|event| matches!(event,
+                egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, modifiers, .. } if !modifiers.shift && !modifiers.alt)));
+            let mut lost = false;
+            egui::Area::new("canvas-module-text".into())
+                .order(egui::Order::Foreground)
+                .fixed_pos(origin)
+                .constrain(false)
+                .show(ctx, |ui| {
+                    if let Some(text) = self.project.element_mut(id).and_then(Element::text_mut) {
+                        let response = ui.add(
+                            egui::TextEdit::multiline(text)
+                                .return_key(egui::KeyboardShortcut::new(
+                                    egui::Modifiers::SHIFT,
+                                    Key::Enter,
+                                ))
+                                .desired_width(width)
+                                .desired_rows(1)
+                                .frame(false)
+                                .margin(egui::Margin::ZERO)
+                                .text_color(ink)
+                                .horizontal_align(if rectangle && !graphical {
+                                    egui::Align::Center
+                                } else {
+                                    egui::Align::LEFT
+                                })
+                                .font(sketch_font(font_size)),
+                        );
+                        if self.focus_text {
+                            response.request_focus();
+                            self.focus_text = false;
+                        } else {
+                            lost = response.lost_focus();
+                        }
+                        if finish {
+                            response.surrender_focus();
+                        }
+                    }
+                });
+            if finish || lost {
+                self.close_inspector();
+            }
+            return;
+        }
+        let target = if let Drawing::Arrow { to, .. } = &element.drawing {
+            to.attached
+                .and_then(|id| self.project.element(id))
+                .and_then(|e| {
+                    if let Drawing::Rectangle { text, .. } = &e.drawing {
+                        parser::parse(text).map(|m| m.kind)
+                    } else {
+                        None
+                    }
+                })
+        } else {
+            None
+        };
+        let source_kind = if let Drawing::Arrow { from, .. } = &element.drawing {
+            from.attached
+                .and_then(|id| self.graph.nodes.iter().find(|n| n.id == id))
+                .map(|n| (n.module.kind, n.module.outputs().to_vec()))
+        } else {
+            None
+        };
+        let monitor = self.audio.as_ref().and_then(|a| {
+            a.monitor(if let Drawing::Arrow { from, .. } = &element.drawing {
+                from.attached.unwrap_or(id)
+            } else {
+                id
+            })
+        });
+        let mut open = true;
+        let mut done = false;
+        let finish = ctx.input(|i| {
+            i.events.iter().any(|event| {
+                matches!(event,
+            egui::Event::Key { key: Key::Enter, pressed: true, repeat: false, modifiers, .. }
+                if !modifiers.shift && !modifiers.alt)
+            })
+        });
+        egui::Window::new("A little detail").id("inspector".into()).open(&mut open)
+            .default_width(330.0).resizable(false).collapsible(false).vscroll(true).max_height(ctx.screen_rect().height()-210.0)
+            .default_pos(Pos2::new(ctx.screen_rect().right() - 330.0, 155.0))
+            .show(ctx, |ui| {
+                let Some(e) = self.project.element_mut(id) else { return; };
+                let rectangle = matches!(e.drawing, Drawing::Rectangle { .. });
+                if let Some(asset)=&e.asset {
+                    ui.label(&asset.name);
+                    ui.label(format!("{} bytes · embedded source",asset.bytes.len()));
+                    ui.label(egui::RichText::new(&asset.source).small().color(MUTED));
+                    if let Some(data)=&asset.prepared {
+                        ui.label(data.data_type().label());
+                        if let Some(notice)=&data.notice {ui.label(notice);}
+                    }
+                }
+                if e.asset.is_some() || e.module().is_some_and(|m|matches!(m.kind, Kind::TextFile | Kind::Picture | Kind::TextFx)) {
+                    if ui.button(if e.expanded_size.is_some(){"Expand preview"}else{"Collapse preview"}).clicked() {
+                        if let Drawing::Rectangle{size,..}=&mut e.drawing {
+                            if let Some(expanded)=e.expanded_size.take(){*size=expanded;}else{e.expanded_size=Some(*size);*size=[size[0].min(180.0),100.0];}
+                        }
+                    }
+                    if e.module().is_some_and(|m| matches!(m.kind,Kind::Sampler|Kind::Granular)) {
+                        ui.label("Drop another audio file on this module to replace its sample and keep all connections. Sampler Position sets the region start; Granular Position sets the grain center. Trigger restarts; unpatched Trigger plays automatically.");
+                    } else { ui.label("Position: 0…1, replaces the internal scan when connected. Negative Speed reverses. Source files are never modified."); }
+                }
+                if e.module().is_some_and(|m| exaclibre::live_media::is_live(m.kind)) {
+                    ui.label("Whole picture/text cables feed this module. Feedback reuses its previous result; Frame rate sets the update pace. Freeze holds both the result and scan; Restart restores the source. Images use up to 64×64 pixels; text uses 256 characters. Scan outputs read this live preview. Drop an image/text file to replace the source.");
+                }
+                if let Some(module)=e.module().filter(|m|matches!(m.kind,Kind::Tts|Kind::TextFile|Kind::TextFx)) {
+                    if e.asset.is_none() && rectangle {
+                        let mut words=e.text_input.clone().unwrap_or_else(||if module.kind==Kind::Tts {module.speech.to_string()}else{module.data.as_ref().and_then(|d|d.text()).unwrap_or("").to_owned()});
+                        ui.label(if module.kind==Kind::Tts{"Words to speak (used when no text source is connected)"}else{"Text contents"});
+                        if ui.add(egui::TextEdit::multiline(&mut words).return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT,Key::Enter)).desired_rows(5).desired_width(276.0).char_limit(2000)).changed(){e.text_input=Some(words);}
+                    }
+                }
+                if self.parameter_focus.is_none() {
+                    if rectangle { ui.checkbox(&mut e.compact, "Compact module label"); }
+                    if matches!(e.drawing, Drawing::Text { .. }) { ui.add(egui::Slider::new(&mut e.font_size, 12.0..=72.0).text("Text size")); }
+                }
+                if let Some(text) = e.text_mut() {
+                    if self.parameter_focus.is_none() {
+                        ui.label(egui::RichText::new("THE WORDS ARE THE MODULE").size(10.0).color(MUTED));
+                        let response = ui.add(egui::TextEdit::multiline(text).return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::Enter)).font(FontId::proportional(17.0)).desired_rows(4).desired_width(276.0).hint_text("OSC\n220 Hz\nSINE").char_limit(10000));
+                        if self.focus_text { response.request_focus(); self.focus_text = false; }
+                    }
+                    if let Some(m) = if rectangle { parser::parse(text) } else { None } {
+                        ui.label(egui::RichText::new(m.kind.name()).color(color(MINT)));
+                        if let Some(monitor)=&monitor {
+                            ui.horizontal_wrapped(|ui|{for &port in m.outputs(){if ui.selectable_label(monitor.output.load(Ordering::Relaxed)==port as usize,m.kind.output_label(port)).clicked(){monitor.output.store(port as usize,Ordering::Relaxed);}}});
+                        }
+                        for &param in m.kind.parameters() {
+                            if self.parameter_focus.is_some_and(|p| p != param) { continue; }
+                            let bpm = m.kind == Kind::Clock && param == Param::Frequency;
+                            let scale = if bpm { 60.0 } else { 1.0 };
+                            let mut value = param.value(&m) * scale;
+                            let base = param.value(&m);
+                            let speed = ((scrub_for_kind(m.kind,param, base, 1.0, false) - base).abs()
+                                .max((base - scrub_for_kind(m.kind,param, base, -1.0, false)).abs()) * scale).max(0.000001);
+                            ui.horizontal(|ui| {
+                                ui.label(if bpm { "Tempo" } else { param.label() });
+                                if let Some(monitor)=&monitor { ui.label(egui::RichText::new(format!("→ {:.3}", monitor.parameter(param))).size(10.0).color(color(MINT))); }
+                                if ui.add(egui::DragValue::new(&mut value).speed(speed).range((*param.edit_range(m.kind).start()*scale)..=(*param.edit_range(m.kind).end()*scale)).suffix(format!(" {}", if bpm {"BPM"} else {param.unit()}))).changed() && value.is_finite() {
+                                    param.write(text, param.edit_value(m.kind,value / scale));
+                                }
+                            });
+                            if param == Param::Gate { ui.label("Signal ≥ 0.5 opens the gate. HOLD captures on the rising edge."); }
+                            if param == Param::Time { ui.label("Delay memory: one sample to 2 seconds."); }
+                        }
+                        if m.kind == Kind::Modal && self.parameter_focus.is_none() {
+                            resonator::settings(ui, text, &m);
+                        }
+                        if matches!(m.kind, Kind::Steps | Kind::Curve | Kind::Quantizer) && self.parameter_focus.is_none() {
+                            pattern_settings(ui, text, &m);
+                        }
+                        if matches!(m.kind, Kind::Steps | Kind::Curve) {
+                            let mode = if self.graph.edges.iter().any(|edge| self.graph.nodes[edge.to].id==id && edge.parameter==Some(Param::Position)) { "Position driven" } else if self.graph.edges.iter().any(|edge| self.graph.nodes[edge.to].id==id && edge.parameter==Some(Param::ClockInput)) {"Externally clocked"} else {"Internal clock"};
+                            ui.colored_label(color(MINT), mode);
+                            ui.label("Edit bars / draw curves on the canvas. Alt-click a step for a rest; double-click to type a value.");
+                        }
+                        if matches!(m.kind, Kind::Osc | Kind::Lfo) && self.parameter_focus.is_none() {
+                            ui.horizontal(|ui| {
+                                for (wave, name) in [(Wave::Sine, "SINE"), (Wave::Saw, "SAW"), (Wave::Square, "SQUARE")] {
+                                    if ui.selectable_label(m.wave == wave, name).clicked() { parser::set_parameter(text, &["SINE", "SIN", "SAW", "SAWTOOTH", "SQUARE", "PULSE"], name); }
+                                }
+                            });
+                        }
+                        if m.kind == Kind::Tts {
+                            ui.label("Text → body: local Fred speech, prepared in the background. Add SAY hello to speak directly. Frequency 120 = original pitch; Speed 1 = original pace. Patch Trigger for one-shot speech: waits for a rising edge, restarts on each pulse, then stops. Reset also restarts. Unpatched: Loop 0 plays once.");
+                            ui.label("Numeric → Vowel index: 0 AH · 1 EH · 2 EE · 3 OH · 4 OO. Formant shift, Voicing and Breathiness apply to this vowel mode. These are primitive engines, not editable composite patches.");
+                        }
+                        if m.kind == Kind::Convert {ui.label("Select: 0 direct · 1 bipolar · 2 MIDI→Hz · 3 gate · 4 vowel index.");}
+                        if m.kind == Kind::Mix {
+                            ui.label("A = body input. Patch B, C and D into their blue input boxes. Each channel has its own signed level; Gain controls the whole mix.");
+                        }
+                        if m.kind == Kind::Lpg {
+                            ui.label("Patch a gate or envelope into Gate (0–1). Opening controls brightness and loudness; Release sets the ringing tail.");
+                        }
+                        if m.kind == Kind::Adsr {
+                            ui.checkbox(&mut self.gate_latch, "Keyboard gate latch");
+                            ui.label("G / latch is used only when Gate has no cable.");
+                        }
+                        ui.label(egui::RichText::new("Blue boxes accept any signal, at audio rate. Multiple cables add to the base value.").size(11.0).color(MUTED));
+                        if self.parameter_focus.is_some() && ui.button("All module settings").clicked() { self.parameter_focus = None; }
+                    } else { ui.label("An ordinary drawing. Name a rectangle OSC, LPF, or another module to give it a voice."); }
+                } else if let Drawing::Arrow { from, to } = &mut e.drawing {
+                    ui.label("Connection interpretation");
+                    egui::ComboBox::from_id_salt("conversion").selected_text(e.conversion.label()).show_ui(ui,|ui| {
+                        for conversion in exaclibre::media::Conversion::ALL {ui.selectable_value(&mut e.conversion,conversion,conversion.label());}
+                    });
+                    if e.conversion == exaclibre::media::Conversion::Media { ui.label("The complete picture or text is read at the destination’s frame rate. Feedback on the destination blends its own previous result."); } else { ui.label("Conversion runs before amount and offset. Text → speech prepares the complete text off the audio thread."); }
+                    if let Some((kind, ports))=&source_kind {
+                        egui::ComboBox::from_id_salt("source_port").selected_text(kind.output_label(from.output)).show_ui(ui, |ui| {
+                            for &port in ports { ui.selectable_value(&mut from.output, port, kind.output_label(port)); }
+                        });
+                        if let Some(monitor)=&monitor { monitor.output.store(from.output as usize,Ordering::Relaxed); }
+                    }
+                    if let Some(kind) = target {
+                        ui.label(format!("Destination: {}", kind.name()));
+                        let old_target = to.parameter;
+                        egui::ComboBox::from_id_salt("target_port").selected_text(to.parameter.map(|p| p.label()).unwrap_or("Signal input")).show_ui(ui, |ui| {
+                            if kind.has_input() { ui.selectable_value(&mut to.parameter, None, "Signal input (body)"); }
+                            for &param in kind.parameters() { ui.selectable_value(&mut to.parameter, Some(param), param.label()); }
+                        });
+                        if old_target != to.parameter { e.amount = to.parameter.map(Param::default_amount).unwrap_or(1.0); e.offset = 0.0; e.mapping = Mapping::Linear; }
+                        if to.parameter.is_some() {
+                            ui.horizontal(|ui| {
+                                ui.selectable_value(&mut e.mapping, Mapping::Linear, "Add to base");
+                                if ui.selectable_value(&mut e.mapping, Mapping::Replace, "Replace base").changed() { e.amount=1.0; }
+                            });
+                        }
+                        if matches!(to.parameter, Some(Param::Frequency | Param::Cutoff)) {
+                            ui.horizontal(|ui| {
+                                if ui.selectable_value(&mut e.mapping, Mapping::Linear, "Hz").changed() { e.amount = to.parameter.unwrap().default_amount(); }
+                                if ui.selectable_value(&mut e.mapping, Mapping::Octaves, "Octaves").changed() { e.amount = 1.0; }
+                            });
+                        }
+                        if e.conversion != exaclibre::media::Conversion::Media {
+                        let unit = if e.mapping == Mapping::Octaves { "oct" } else { to.parameter.map(|p| p.unit()).unwrap_or("×") };
+                        ui.horizontal(|ui| { ui.label("Amount"); ui.add(egui::DragValue::new(&mut e.amount).speed(0.01).suffix(format!(" {unit}"))); });
+                        ui.horizontal(|ui| { ui.label("Offset"); ui.add(egui::DragValue::new(&mut e.offset).speed(0.01).suffix(format!(" {unit}"))); });
+                        ui.label(match e.mapping {Mapping::Octaves => "(Base + summed Hz cables) × 2^(summed octave cables).", Mapping::Replace => "Base is omitted. All cable contributions still sum at this parameter.", Mapping::Linear => "Contribution = source × amount + offset. All contributions add to the base value."});
+                        ui.separator();
+                        ui.label("Feedback timing");
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut e.timing, Timing::Auto, "Auto");
+                            ui.selectable_value(&mut e.timing, Timing::Delayed, "1 sample");
+                            ui.selectable_value(&mut e.timing, Timing::Immediate, "Prefer live");
+                        });
+                        if self.graph.edges.iter().any(|edge| edge.id == id && edge.feedback) { ui.colored_label(color(PARAMETER), "z⁻¹: this cable reads the previous sample"); }
+                        ui.label("Set another cable to 1 sample to move the cycle boundary. Feedback has no hidden limiter; use GAIN, CLIP or DRIVE in your patch.");
+                        }
+                    } else { ui.label("Connect both ends to recognized modules to carry a signal."); }
+                    ui.add(egui::Slider::new(&mut e.bend, -500.0..=500.0).text("Curve"));
+                    if ui.button("Reset curve").clicked() { e.bend = 0.0; }
+                }
+                if let Some(monitor)=&monitor { scope_widget(ui, monitor); }
+                ui.separator();
+                done = ui.button("Done").clicked();
+                ui.label(egui::RichText::new("Enter to finish · Shift+Enter for a new line").size(10.0).color(MUTED));
+            });
+        if !open || done || finish {
+            if let Some(focus) = ctx.memory(|m| m.focused()) {
+                ctx.memory_mut(|m| m.surrender_focus(focus));
+            }
+            self.close_inspector();
+        }
+    }
+
+    fn save(&mut self, ctx: &egui::Context, save_as: bool) -> bool {
+        self.finish_inline();
+        self.commit_edit();
+        if self.inspector.is_some() {
+            self.edit_before = Some(self.project.clone());
+        }
+        let path = if save_as || self.path.is_none() {
+            rfd::FileDialog::new()
+                .add_filter("Squigs sketch", &["exaclibre", "json"])
+                .set_file_name("my-sketch.exaclibre")
+                .save_file()
+        } else {
+            self.path.clone()
+        };
+        let Some(path) = path else {
+            return false;
+        };
+        match project::save(&path, &self.project) {
+            Ok(()) => {
+                self.saved = self.project.clone();
+                self.path = Some(path);
+                self.notify(ctx, "Sketch saved.");
+                true
+            }
+            Err(e) => {
+                self.notify(ctx, format!("Could not save: {e}"));
+                false
+            }
+        }
+    }
+    fn request(&mut self, action: PendingAction) {
+        self.close_inspector();
+        self.confirm = Some(action);
+    }
+    fn perform(&mut self, ctx: &egui::Context, action: PendingAction) {
+        match action {
+            PendingAction::Close => {
+                self.saved = self.project.clone();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            PendingAction::New
+            | PendingAction::Example
+            | PendingAction::Planning
+            | PendingAction::Sequencing
+            | PendingAction::Media
+            | PendingAction::Instruments
+            | PendingAction::Samples
+            | PendingAction::Resonators
+            | PendingAction::LiveMedia => {
+                let before = self.project.clone();
+                self.project = if matches!(action, PendingAction::New) {
+                    Project::empty()
+                } else if matches!(action, PendingAction::LiveMedia) {
+                    exaclibre::live_media::demo_project()
+                } else if matches!(action, PendingAction::Resonators) {
+                    exaclibre::resonator::demo_project()
+                } else if matches!(action, PendingAction::Samples) {
+                    exaclibre::sampler::demo_project()
+                } else if matches!(action, PendingAction::Instruments) {
+                    Project::instrument_board()
+                } else if matches!(action, PendingAction::Media) {
+                    Project::media_board()
+                } else if matches!(action, PendingAction::Sequencing) {
+                    Project::sequencing_board()
+                } else if matches!(action, PendingAction::Planning) {
+                    Project::planning_board()
+                } else {
+                    Project::default()
+                };
+                self.history.record(before, &self.project);
+                self.path = None;
+                self.selection.clear();
+                self.fitted = false;
+            }
+            PendingAction::Open => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Squigs sketch", &["exaclibre", "json"])
+                    .pick_file()
+                {
+                    match project::load(&path) {
+                        Ok(p) => {
+                            let before = std::mem::replace(&mut self.project, p);
+                            self.history.record(before, &self.project);
+                            self.saved = self.project.clone();
+                            self.path = Some(path);
+                            self.selection.clear();
+                            self.fitted = false;
+                            self.notify(ctx, "Sketch opened.");
+                        }
+                        Err(e) => self.notify(ctx, format!("Could not open: {e}")),
+                    }
+                }
+            }
+        }
+    }
+    fn confirmation(&mut self, ctx: &egui::Context) {
+        let Some(action) = self.confirm else {
+            return;
+        };
+        if !self.dirty() {
+            self.confirm = None;
+            self.perform(ctx, action);
+            return;
+        }
+        egui::Modal::new("unsaved".into()).show(ctx, |ui| {
+            ui.heading("Keep this sketch?");
+            ui.label("There are unsaved changes.");
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Save & continue").clicked() && self.save(ctx, false) {
+                    self.confirm = None;
+                    self.perform(ctx, action);
+                }
+                if ui.button("Discard changes").clicked() {
+                    if matches!(action, PendingAction::Close) {
+                        self.project = self.saved.clone();
+                    }
+                    self.confirm = None;
+                    self.perform(ctx, action);
+                }
+                if ui.button("Cancel").clicked() {
+                    self.confirm = None;
+                }
+            });
+        });
+    }
+    fn retry_audio(&mut self) {
+        self.finish_recording(&self.context.clone());
+        self.audio = None;
+        match Audio::open() {
+            Ok(a) => {
+                a.update(&self.graph);
+                self.audio = Some(a);
+                self.audio_error = None;
+            }
+            Err(e) => self.audio_error = Some(e),
+        }
+        self.playing = false;
+    }
+
+    fn place_module(&mut self, entry: &catalog::Entry) {
+        self.close_inspector();
+        let before = self.project.clone();
+        let center = self.world(self.canvas.center());
+        let size = module_size(entry.kind);
+        let mut position = [center[0] - size[0] / 2.0, center[1] - size[1] / 2.0];
+        for _ in 0..12 {
+            let overlaps = self.project.elements.iter().any(|e| match e.drawing {
+                Drawing::Rectangle {
+                    position: p,
+                    size: s,
+                    ..
+                } => {
+                    position[0] < p[0] + s[0] + 15.0
+                        && position[0] + size[0] + 15.0 > p[0]
+                        && position[1] < p[1] + s[1] + 15.0
+                        && position[1] + size[1] + 15.0 > p[1]
+                }
+                _ => false,
+            });
+            if !overlaps {
+                break;
+            }
+            position[0] += 24.0;
+            position[1] += 24.0;
+        }
+        let id = self.project.add(
+            Drawing::Rectangle {
+                position,
+                size,
+                text: entry.example.into(),
+            },
+            self.color,
+        );
+        if let Some(e) = self.project.element_mut(id) {
+            e.compact = true;
+            if exaclibre::live_media::is_live(entry.kind) {
+                e.exposed = Some(vec![Param::Feedback, Param::Freeze, Param::FrameRate]);
+            } else if matches!(entry.kind, Kind::Tts | Kind::TextFile | Kind::Convert) {
+                e.exposed = Some(vec![]);
+            }
+        }
+        self.history.record(before, &self.project);
+        self.tool = Tool::Select;
+        self.selection.clear();
+        self.selection.insert(id);
+        // Placement is one undo step; labels remain ordinary editable text.
+        self.sync_graph();
+    }
+
+    fn modules_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let mut insert = None;
+        ui.label(
+            egui::RichText::new(format!("{} little building blocks", catalog::MODULES.len()))
+                .font(sketch_font(27.0))
+                .color(color(MINT)),
+        );
+        ui.add(
+            egui::TextEdit::singleline(&mut self.module_query)
+                .hint_text("Search names, aliases, or sounds…")
+                .desired_width(f32::INFINITY),
+        );
+        ui.label(
+            egui::RichText::new("Click + to place a box. Connect it with an arrow.")
+                .size(11.0)
+                .color(MUTED),
+        );
+        egui::ScrollArea::vertical()
+            .id_salt("module-list")
+            .max_height((ctx.screen_rect().height() - 315.0).max(160.0))
+            .show(ui, |ui| {
+                let mut count = 0;
+                for &category in catalog::CATEGORIES {
+                    let entries: Vec<_> = catalog::MODULES
+                        .iter()
+                        .filter(|e| e.category == category && e.matches(&self.module_query))
+                        .collect();
+                    if entries.is_empty() {
+                        continue;
+                    }
+                    ui.add_space(10.0);
+                    ui.label(
+                        egui::RichText::new(category.to_uppercase())
+                            .size(10.0)
+                            .color(MUTED),
+                    );
+                    for entry in entries {
+                        count += 1;
+                        ui.push_id(entry.code, |ui| {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .button("+")
+                                    .on_hover_text(format!(
+                                        "Place {}\n{}",
+                                        entry.code, entry.example
+                                    ))
+                                    .clicked()
+                                {
+                                    insert = Some(entry);
+                                }
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(entry.code).strong().color(color(INK)),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(entry.kind.name())
+                                            .size(11.0)
+                                            .color(MUTED),
+                                    )
+                                    .on_hover_text(format!(
+                                        "{}\n{}\nAliases: {}",
+                                        entry.description, entry.parameters, entry.aliases
+                                    ));
+                                });
+                            });
+                        });
+                    }
+                }
+                if count == 0 {
+                    ui.add_space(20.0);
+                    ui.label("No matching modules. Try ‘filter’, ‘noise’, or ‘glide’.");
+                }
+            });
+        ui.separator();
+        if ui.button("Open the cheatsheet").clicked() {
+            self.help = true;
+            self.reference_tab = 1;
+        }
+        if let Some(entry) = insert {
+            self.place_module(entry);
+            self.notify(
+                ctx,
+                format!("{} placed. Draw an arrow to connect it.", entry.code),
+            );
+        }
+    }
+
+    fn help_ui(&mut self, ctx: &egui::Context) {
+        let mut open = self.help;
+        let mut insert = None;
+        egui::Window::new("Cheatsheet").open(&mut open).default_width(620.0).resizable(true).collapsible(false)
+            .default_pos([320.0, 155.0]).show(ctx, |ui| {
+                ui.label(egui::RichText::new("A box. A name. A sound.").font(sketch_font(34.0)).color(color(MINT)));
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.reference_tab, 0, "Start here & recipes");
+                    ui.selectable_value(&mut self.reference_tab, 1, format!("All {} modules", catalog::MODULES.len()));
+                    ui.selectable_value(&mut self.reference_tab, 2, "Keyboard & routing");
+                });
+                ui.separator();
+                egui::ScrollArea::vertical().id_salt(("reference", self.reference_tab)).max_height((ctx.screen_rect().height() - 310.0).max(180.0)).show(ui, |ui| {
+                    match self.reference_tab {
+                        0 => {
+                            ui.label("Drag blue values to change them directly. Shift-drag is fine adjustment; double-click a value to type. Paint STEPS bars or draw a CURVE inside its box. Alt-click a step to rest.\n\n1. Draw a rectangle (R). Type a module name on its first line.\n2. Draw another box named OUT.\n3. Connect the boxes with the arrow tool (A).\n4. Click Play or press Space. Double-click any box to change its sound.");
+                            ui.add_space(8.0);
+                            ui.label(format!("Open Modules in the sidebar and click + beside any of the {} modules.", catalog::MODULES.len()));
+                            ui.label(egui::RichText::new("Small patches to try").font(sketch_font(28.0)).color(ACCENT));
+                            for (title, recipe) in catalog::RECIPES {
+                                ui.add_space(8.0); ui.label(egui::RichText::new(*title).strong());
+                                ui.label(egui::RichText::new(*recipe).font(sketch_font(24.0)));
+                                ui.separator();
+                            }
+                        }
+                        1 => {
+                            ui.add(egui::TextEdit::singleline(&mut self.module_query).hint_text("Filter the reference…").desired_width(f32::INFINITY));
+                            let mut count = 0;
+                            for &category in catalog::CATEGORIES {
+                                let entries: Vec<_> = catalog::MODULES.iter().filter(|e| e.category == category && e.matches(&self.module_query)).collect();
+                                if entries.is_empty() { continue; }
+                                ui.add_space(10.0); ui.label(egui::RichText::new(category).size(17.0).color(ACCENT));
+                                for entry in entries {
+                                    count += 1;
+                                    egui::CollapsingHeader::new(format!("{}  ·  {}", entry.code, entry.kind.name())).id_salt(("reference", entry.code)).show(ui, |ui| {
+                                        ui.label(entry.description); ui.label(egui::RichText::new(entry.parameters).color(MUTED));
+                                        ui.label(format!("Aliases: {}", entry.aliases));
+                                        ui.label(egui::RichText::new(entry.example).font(sketch_font(25.0)));
+                                        ui.horizontal(|ui| {
+                                            if ui.button("+ Place module").clicked() { insert = Some(entry); }
+                                            if ui.button("Copy label").clicked() { ctx.copy_text(entry.example.into()); }
+                                        });
+                                    });
+                                }
+                            }
+                            if count == 0 { ui.label("No matches. Clear the filter to see all modules."); }
+                        }
+                        _ => {
+                            ui.label(egui::RichText::new("Keyboard").size(17.0).color(ACCENT));
+                            egui::Grid::new("shortcuts").striped(true).spacing([25.0, 8.0]).show(ui, |ui| {
+                                for (action, key) in [("Select / pan", "V / H (1 / 2)"), ("Rectangle / arrow / text", "R / A / T (3 / 4 / 5)"), ("Pencil / line", "P / L (6 / 7)"), ("Play / stop", "Space (Shift+Space: text space)"), ("Pan", "H, middle drag, scroll"), ("Zoom / fit", "Cmd/Ctrl-scroll, pinch / Shift+1"), ("Select several", "Shift-click or drag empty canvas"), ("Copy / paste / cut", "Cmd/Ctrl C / V / X"), ("Duplicate", "Cmd/Ctrl D"), ("Undo / redo", "Cmd/Ctrl Z / Shift+Cmd/Ctrl Z"), ("Save / open", "Cmd/Ctrl S / O"), ("Save as / new", "Shift+Cmd/Ctrl S / Cmd/Ctrl N"), ("Edit / finish", "Double-click / Enter (Shift+Enter: new line)"), ("Delete / cancel", "Delete / Escape"), ("Envelope gate", "Hold G or latch in ADSR panel"), ("Cheatsheet", "F1")] { ui.label(action); ui.label(key); ui.end_row(); }
+                            });
+                            ui.add_space(15.0);
+                            ui.label(egui::RichText::new("Where an arrow goes").size(17.0).color(ACCENT));
+                            ui.label("Named outputs: drag from Value, Gate, Trigger, Phase, or End. Each output is independent. STEPS waits for the first external Clock edge; Position overrides Clock. Reset wins over a simultaneous clock. Stop resets the patch; Play always starts from the beginning.");
+                            ui.label("Every output is a universal signal. White solid cables enter body inputs; green dashed cables enter named blue parameter boxes. Source type never changes routing.");
+                            ui.label("Drag from the white output dot, or press A and drag from a module. Select a cable and drag an end to repatch it. Drop on a blue box for modulation. Drag a blue box to scrub its base value; double-click to type. Double-click a cable to edit its amount, offset, units and timing.");
+                            ui.label("Multiple signal inputs sum. Parameter value = base + sum(source × amount + offset). Frequency and cutoff also offer explicit octave mapping. External modulation runs at audio rate without base-value smoothing.");
+                            ui.label("Connect CLOCK, audio, or any other signal to ADSR Gate. Values ≥ 0.5 open it. HOLD Gate captures on rising edges; without a Gate cable HOLD uses its own rate. Any signal may go to OUT, including LFOs and envelopes.");
+                            ui.label("Self-loops and nested feedback are supported. z⁻¹ marks a one-sample causal boundary. Choose 1 sample on a different cable to move it. Feedback has no implicit attenuation or saturation. GAIN, DRIVE and CLIP are explicit processing choices; speaker protection happens only after OUT.");
+                            ui.label(egui::RichText::new("Mono prototype · delay memory up to 2 seconds · no zero-delay algebraic loop solver · simple distortion without oversampling").size(11.0).color(MUTED));
+                        }
+                    }
+                });
+            });
+        self.help = open;
+        if let Some(entry) = insert {
+            self.place_module(entry);
+            self.notify(ctx, format!("{} placed.", entry.code));
+        }
+    }
+}
+
+impl eframe::App for Editor {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.store_session();
+    }
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.input(|i| i.viewport().close_requested()) && self.dirty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.request(PendingAction::Close);
+        }
+        self.poll_media(ctx);
+        self.library.poll(ctx);
+        if self.sidebar_hidden || self.sidebar != Some(SidebarTab::Library) {
+            self.library.stop_audio();
+        }
+        self.keyboard(ctx);
+        self.titlebar(ctx);
+        self.sidebar_ui(ctx);
+        self.canvas_ui(ctx);
+        self.toolbar(ctx);
+        self.notices(ctx);
+        self.inline_ui(ctx);
+        self.inspector_ui(ctx);
+        if self.help {
+            self.help_ui(ctx);
+        }
+        if let Some(error) = self.audio_error.clone() {
+            egui::Area::new("audio-error".into())
+                .anchor(Align2::LEFT_BOTTOM, [22.0, -60.0])
+                .show(ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new(&error).color(Color32::from_rgb(226, 177, 134)),
+                        );
+                        if ui.button("Retry audio").clicked() {
+                            self.retry_audio();
+                        }
+                    });
+                });
+        }
+        self.confirmation(ctx);
+        self.sync_graph();
+        self.perform_keyboard(ctx);
+        if self.recording.as_ref().is_some_and(Recording::finished)
+            || (self.recording.is_some()
+                && self
+                    .audio
+                    .as_ref()
+                    .is_some_and(|a| a.shared.failed.load(Ordering::Relaxed)))
+        {
+            self.finish_recording(ctx);
+        }
+        if let Some(a) = &self.audio {
+            a.gate(
+                self.gate_latch
+                    || (ctx.input(|i| i.key_down(Key::G) && i.focused)
+                        && !ctx.wants_keyboard_input()
+                        && self.selected_keyboard().is_none()),
+            );
+            if a.shared.failed.load(Ordering::Relaxed) {
+                self.playing = false;
+                self.audio_error =
+                    Some("Audio device disconnected. Reconnect it and retry.".into());
+            }
+        }
+        if self.playing {
+            ctx.request_repaint_after(std::time::Duration::from_millis(30));
+        }
+    }
+}
+
+fn color(rgb: [u8; 3]) -> Color32 {
+    Color32::from_rgb(rgb[0], rgb[1], rgb[2])
+}
+fn floating_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(PANEL)
+        .stroke(Stroke::new(1.0, Color32::from_rgb(48, 51, 62)))
+        .corner_radius(14)
+        .inner_margin(6)
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 4],
+            blur: 16,
+            spread: 0,
+            color: Color32::from_black_alpha(35),
+        })
+}
+
+/// Screen-pixel sensitivity is independent of canvas zoom. Integrating each
+/// delta keeps Shift transitions continuous and retains fractional integer edits.
+// The same monotonic coordinate mapping drives scrubbing and chip fill.
+// A signed asinh scale keeps both small signal values and large constants usable.
+fn parameter_scale(kind: Kind, param: Param) -> Option<f32> {
+    match param {
+        Param::Frequency => Some(
+            if matches!(kind, Kind::Osc | Kind::Ring | Kind::Reduce | Kind::Tts) {
+                10.0
+            } else {
+                0.1
+            },
+        ),
+        Param::Cutoff => Some(10.0),
+        Param::Time | Param::Attack | Param::Decay | Param::Release | Param::GrainSize => {
+            Some(0.01)
+        }
+        Param::Density => Some(1.0),
+        Param::Threshold if kind != Kind::Compare => Some(0.001),
+        Param::Resonance => Some(0.1),
+        Param::Drive
+        | Param::Amplitude
+        | Param::LevelA
+        | Param::LevelB
+        | Param::LevelC
+        | Param::LevelD
+        | Param::Value
+        | Param::Operand
+        | Param::InputC
+        | Param::InputD
+        | Param::LeftInput
+        | Param::RightInput
+        | Param::Threshold
+        | Param::Speed => Some(1.0),
+        Param::Formant => Some(0.25),
+        _ => None,
+    }
+}
+fn parameter_coordinate(kind: Kind, param: Param, value: f32) -> f32 {
+    if matches!(
+        param,
+        Param::Time | Param::Attack | Param::Decay | Param::Release | Param::GrainSize
+    ) {
+        return (value / 0.01).ln_1p();
+    }
+    match parameter_scale(kind, param) {
+        Some(scale) => (value / scale).asinh(),
+        None => value,
+    }
+}
+fn scrub_for_kind(kind: Kind, param: Param, value: f32, pixels: f32, fine: bool) -> f32 {
+    let range = param.edit_range(kind);
+    let min = *range.start();
+    let max = *range.end();
+    let value = if value.is_finite() {
+        value.clamp(min, max)
+    } else {
+        param.edit_value(kind, value)
+    };
+    if pixels == 0.0 {
+        return value;
+    }
+    let delta = pixels * if fine { 0.1 } else { 1.0 };
+    let step = match param {
+        Param::Length | Param::Bits | Param::Root | Param::Note | Param::Semitones => 0.2,
+        Param::Ratio if kind != Kind::Compressor => 0.2,
+        Param::Loop | Param::Freeze => 0.1,
+        Param::Select if kind == Kind::Convert => 0.1,
+        _ if parameter_scale(kind, param).is_some() => {
+            if param == Param::Frequency && parameter_scale(kind, param) == Some(0.1) {
+                0.012
+            } else {
+                0.025
+            }
+        }
+        _ => (max - min) / 200.0,
+    };
+    // Check endpoints before conversion so huge drags cannot overflow and
+    // always reach the exact bounds, despite logarithmic roundoff.
+    let coordinate = parameter_coordinate(kind, param, value) + delta * step;
+    if coordinate <= parameter_coordinate(kind, param, min) {
+        return min;
+    }
+    if coordinate >= parameter_coordinate(kind, param, max) {
+        return max;
+    }
+    let next = if matches!(
+        param,
+        Param::Time | Param::Attack | Param::Decay | Param::Release | Param::GrainSize
+    ) {
+        coordinate.exp_m1() * 0.01
+    } else {
+        match parameter_scale(kind, param) {
+            Some(scale) => coordinate.sinh() * scale,
+            None => coordinate,
+        }
+    };
+    next.clamp(min, max)
+}
+fn parameter_fraction(kind: Kind, param: Param, value: f32) -> f32 {
+    let range = param.edit_range(kind);
+    let min = parameter_coordinate(kind, param, *range.start());
+    let max = parameter_coordinate(kind, param, *range.end());
+    let value = if value.is_nan() { 0.0 } else { value };
+    ((parameter_coordinate(kind, param, value.clamp(*range.start(), *range.end())) - min)
+        / (max - min))
+        .clamp(0.0, 1.0)
+}
+fn module_size(kind: Kind) -> [f32; 2] {
+    match kind {
+        Kind::Modal => [440.0, 250.0],
+        Kind::Sampler | Kind::Granular => [300.0, 190.0],
+        Kind::Keyboard => [490.0, 210.0],
+        Kind::PianoRoll => [650.0, 500.0],
+        Kind::Dc => [160.0, 180.0],
+        Kind::Pan => [290.0, 130.0],
+        Kind::Adsr => [340.0, 170.0],
+        Kind::Mix => [280.0, 190.0],
+        Kind::Tts => [250.0, 120.0],
+        Kind::Picture => [330.0, 300.0],
+        Kind::TextFx => [350.0, 230.0],
+        Kind::TextFile => [280.0, 180.0],
+        Kind::Steps => [360.0, 170.0],
+        Kind::Curve => [300.0, 150.0],
+        Kind::Scope => [280.0, 140.0],
+        Kind::Clock | Kind::Divider | Kind::Multiplier | Kind::Swing => [150.0, 96.0],
+        _ => [144.0, 64.0],
+    }
+}
+fn pattern_range(mode: exaclibre::sequence::ValueMode) -> (f32, f32) {
+    match mode {
+        exaclibre::sequence::ValueMode::Raw => (-1.0, 1.0),
+        exaclibre::sequence::ValueMode::Hz => (0.0, 1000.0),
+        exaclibre::sequence::ValueMode::Notes => (36.0, 84.0),
+    }
+}
+fn parse_canvas_number(text: &str) -> Option<f32> {
+    let clean = text.trim().to_lowercase().replace(' ', "");
+    for (suffix, multiplier) in [
+        ("bpm", 1.0),
+        ("khz", 1000.0),
+        ("hz", 1.0),
+        ("ms", 0.001),
+        ("s", 1.0),
+        ("%", 0.01),
+    ] {
+        if let Some(v) = clean.strip_suffix(suffix) {
+            return v
+                .parse::<f32>()
+                .ok()
+                .map(|v| v * multiplier)
+                .filter(|v| v.is_finite());
+        }
+    }
+    clean.parse::<f32>().ok().filter(|v| v.is_finite())
+}
+fn paint_scope(p: &egui::Painter, r: Rect, monitor: &exaclibre::audio::Monitor) {
+    let cursor = monitor.cursor.load(Ordering::Acquire);
+    let values: Vec<f32> = (0..exaclibre::audio::TRACE)
+        .map(|i| {
+            f32::from_bits(
+                monitor.samples[(cursor + i) % exaclibre::audio::TRACE].load(Ordering::Relaxed),
+            )
+        })
+        .collect();
+    let min = values.iter().copied().fold(0.0f32, f32::min);
+    let max = values.iter().copied().fold(0.0f32, f32::max);
+    let span = (max - min).max(0.01);
+    p.rect_filled(r, 3.0, Color32::from_rgb(20, 27, 28));
+    let points = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            Pos2::new(
+                r.left() + r.width() * i as f32 / (values.len() - 1) as f32,
+                r.bottom() - ((*v - min) / span).clamp(0.0, 1.0) * r.height(),
+            )
+        })
+        .collect();
+    p.add(egui::Shape::line(points, Stroke::new(1.3, color(MINT))));
+    p.text(
+        r.left_top() + Vec2::splat(3.0),
+        Align2::LEFT_TOP,
+        format!("{min:.3} … {max:.3}"),
+        FontId::proportional(10.0),
+        MUTED,
+    );
+}
+fn scope_widget(ui: &mut egui::Ui, monitor: &exaclibre::audio::Monitor) {
+    ui.separator();
+    let port = monitor
+        .output
+        .load(Ordering::Relaxed)
+        .min(parser::OUTPUTS - 1);
+    let value = f32::from_bits(monitor.values[port].load(Ordering::Relaxed));
+    ui.label(format!("Signal · {value:.4}"));
+    let (r, _) = ui.allocate_exact_size(Vec2::new(300.0, 85.0), Sense::hover());
+    paint_scope(ui.painter(), r, monitor);
+    let mut stride = monitor.stride.load(Ordering::Relaxed);
+    ui.horizontal(|ui| {
+        for (label, n) in [("Fast", 1), ("Audio", 32), ("Motion", 256), ("Slow", 2048)] {
+            ui.selectable_value(&mut stride, n, label);
+        }
+    });
+    monitor.stride.store(stride, Ordering::Relaxed);
+}
+fn pattern_settings(ui: &mut egui::Ui, text: &mut String, m: &parser::Module) {
+    use exaclibre::sequence::{write_pattern, ValueMode};
+    ui.horizontal(|ui| {
+        for (mode, label) in [
+            (ValueMode::Raw, "Raw"),
+            (ValueMode::Hz, "Hz"),
+            (ValueMode::Notes, "Notes"),
+        ] {
+            if ui.selectable_label(m.pattern.mode == mode, label).clicked() {
+                let mut pattern = (*m.pattern).clone();
+                if m.kind != Kind::Quantizer {
+                    for value in &mut pattern.values {
+                        if m.pattern.mode == ValueMode::Notes && mode == ValueMode::Hz {
+                            *value = exaclibre::sequence::hz(*value);
+                        } else if m.pattern.mode == ValueMode::Hz && mode == ValueMode::Notes {
+                            *value = 69.0 + 12.0 * ((*value).max(0.001) / 440.0).log2();
+                        }
+                    }
+                    pattern.mode = mode;
+                    write_pattern(
+                        text,
+                        &pattern,
+                        if m.kind == Kind::Curve {
+                            "POINTS"
+                        } else {
+                            "VALUES"
+                        },
+                    );
+                }
+                parser::set_parameter(text, &["MODE"], &format!("MODE {}", label.to_uppercase()));
+            }
+        }
+    });
+    if m.kind == Kind::Quantizer {
+        ui.label("Raw: MIDI numbers → MIDI. Notes: MIDI → Hz. Hz: Hz → Hz.");
+        ui.horizontal_wrapped(|ui| {
+            for scale in ["CHROMATIC", "MAJOR", "MINOR", "PENTATONIC"] {
+                if ui.button(scale).clicked() {
+                    parser::set_parameter(text, &["SCALE"], &format!("SCALE {scale}"));
+                }
+            }
+        });
+        return;
+    }
+    if m.kind == Kind::Steps {
+        ui.label(
+            "Notes output Hz. Connect Value to oscillator Frequency using Replace base, amount 1.",
+        );
+        egui::CollapsingHeader::new("Per-step gates, chance, ratchets & glide").show(ui, |ui| {
+            let mut pattern = (*m.pattern).clone();
+            pattern.count = m.length.round().clamp(1.0, 32.0) as usize;
+            let mut gates = false;
+            let mut chance = false;
+            let mut ratchets = false;
+            let mut glide = false;
+            for i in 0..pattern.count {
+                ui.horizontal(|ui| {
+                    ui.label(format!("{}", i + 1));
+                    gates |= ui.checkbox(&mut pattern.enabled[i], "").changed();
+                    chance |= ui
+                        .add(
+                            egui::DragValue::new(&mut pattern.probability[i])
+                                .range(0.0..=1.0)
+                                .speed(0.01)
+                                .prefix("p "),
+                        )
+                        .changed();
+                    ratchets |= ui
+                        .add(
+                            egui::DragValue::new(&mut pattern.ratchets[i])
+                                .range(1..=8)
+                                .prefix("×"),
+                        )
+                        .changed();
+                    glide |= ui
+                        .add(
+                            egui::DragValue::new(&mut pattern.glide[i])
+                                .range(0.0..=10.0)
+                                .speed(0.01)
+                                .suffix(" s"),
+                        )
+                        .changed();
+                });
+            }
+            for (changed, key) in [
+                (gates, "GATES"),
+                (chance, "PROB"),
+                (ratchets, "RATCHETS"),
+                (glide, "GLIDES"),
+            ] {
+                if changed {
+                    write_pattern(text, &pattern, key);
+                }
+            }
+        });
+    } else {
+        let mut pattern = (*m.pattern).clone();
+        if ui
+            .add(egui::Slider::new(&mut pattern.count, 2..=256).text("Curve points"))
+            .changed()
+        {
+            write_pattern(text, &pattern, "POINTS");
+        }
+        ui.label(
+            "Draw inside the module. Position 0…1 scans one loop; values wrap outside that range.",
+        );
+    }
+}
+
+fn sketch_font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("sketch".into()))
+}
+fn distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {
+    let d = b - a;
+    let t = ((p - a).dot(d) / d.length_sq().max(0.001)).clamp(0.0, 1.0);
+    p.distance(a + d * t)
+}
+fn rough_line(p: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke, seed: u64) {
+    let d = b - a;
+    let n = Vec2::new(-d.y, d.x).normalized();
+    let wobble = if seed.is_multiple_of(2) { 0.8 } else { -0.65 };
+    p.add(egui::Shape::line(
+        vec![
+            a,
+            a + d * 0.32 + n * wobble,
+            a + d * 0.73 - n * wobble * 0.5,
+            b,
+        ],
+        stroke,
+    ));
+}
+fn rough_rect(p: &egui::Painter, r: Rect, stroke: Stroke, _seed: u64) {
+    let radius = (r.height() * 0.18).min(9.0).min(r.width() * 0.15);
+    p.rect_stroke(r, radius, stroke, StrokeKind::Inside);
+}
+fn wire_curve(a: Pos2, b: Pos2, bend: f32, self_loop: bool, zoom: f32) -> Vec<Pos2> {
+    let delta = b - a;
+    let normal = Vec2::new(-delta.y, delta.x).normalized();
+    let (c1, c2) = if self_loop {
+        let extent = 100.0 * zoom + bend.abs();
+        (a + Vec2::new(extent, 0.0), b + Vec2::new(0.0, -extent))
+    } else if delta.x.abs() >= delta.y.abs() {
+        (
+            a + Vec2::new(delta.x * 0.48, 0.0) + normal * bend,
+            b - Vec2::new(delta.x * 0.48, 0.0) + normal * bend,
+        )
+    } else {
+        (
+            a + Vec2::new(0.0, delta.y * 0.48) + normal * bend,
+            b - Vec2::new(0.0, delta.y * 0.48) + normal * bend,
+        )
+    };
+    (0..=48)
+        .map(|i| {
+            let t = i as f32 / 48.0;
+            let u = 1.0 - t;
+            (a.to_vec2() * u * u * u
+                + c1.to_vec2() * 3.0 * u * u * t
+                + c2.to_vec2() * 3.0 * u * t * t
+                + b.to_vec2() * t * t * t)
+                .to_pos2()
+        })
+        .collect()
+}
+fn paint_wire(p: &egui::Painter, points: &[Pos2], stroke: Stroke, dashed: bool, zoom: f32) {
+    if points.len() < 2 {
+        return;
+    }
+    if dashed {
+        let mut traveled = 0.0;
+        let dash = 7.0 * zoom.sqrt();
+        for pair in points.windows(2) {
+            let delta = pair[1] - pair[0];
+            let len = delta.length();
+            let mut offset = 0.0;
+            while offset < len {
+                let phase = traveled % (dash * 2.0);
+                let length = (if phase < dash {
+                    dash - phase
+                } else {
+                    dash * 2.0 - phase
+                })
+                .min(len - offset)
+                .max(0.001);
+                if phase < dash {
+                    p.line_segment(
+                        [
+                            pair[0] + delta * (offset / len),
+                            pair[0] + delta * ((offset + length) / len),
+                        ],
+                        stroke,
+                    );
+                }
+                offset += length;
+                traveled += length;
+            }
+        }
+    } else {
+        p.add(egui::Shape::line(points.to_vec(), stroke));
+    }
+    let b = points[points.len() - 1];
+    let a = points[points.len() - 2];
+    let d = (b - a).normalized();
+    let n = Vec2::new(-d.y, d.x);
+    let length = 10.0 * zoom.sqrt();
+    p.line_segment([b - d * length + n * length * 0.42, b], stroke);
+    p.line_segment([b - d * length - n * length * 0.42, b], stroke);
+}
+
+fn draw_arrow(p: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke, zoom: f32, seed: u64) {
+    if a.distance(b) < 2.0 {
+        return;
+    }
+    rough_line(p, a, b, stroke, seed);
+    let d = (b - a).normalized();
+    let n = Vec2::new(-d.y, d.x);
+    let length = 11.0 * zoom.sqrt();
+    p.line_segment([b - d * length + n * length * 0.45, b], stroke);
+    p.line_segment([b - d * length - n * length * 0.45, b], stroke);
+}
+fn navigation_icon(p: &egui::Painter, c: Pos2, tab: SidebarTab, ink: Color32) {
+    let s = Stroke::new(1.5, ink);
+    match tab {
+        SidebarTab::Modules => {
+            for x in [-6.0, 6.0] {
+                for y in [-6.0, 6.0] {
+                    p.rect_stroke(
+                        Rect::from_center_size(c + Vec2::new(x, y), Vec2::splat(8.0)),
+                        2.0,
+                        s,
+                        StrokeKind::Inside,
+                    );
+                }
+            }
+        }
+        SidebarTab::Library => {
+            p.add(egui::Shape::closed_line(
+                vec![
+                    c + Vec2::new(-10.0, -8.0),
+                    c + Vec2::new(-2.0, -8.0),
+                    c + Vec2::new(1.0, -5.0),
+                    c + Vec2::new(10.0, -5.0),
+                    c + Vec2::new(10.0, 9.0),
+                    c + Vec2::new(-10.0, 9.0),
+                ],
+                s,
+            ));
+        }
+        SidebarTab::Projects => {
+            let top = c + Vec2::new(0.0, -11.0);
+            let left = c + Vec2::new(-10.0, -5.0);
+            let right = c + Vec2::new(10.0, -5.0);
+            let bottom = c + Vec2::new(0.0, 11.0);
+            p.add(egui::Shape::closed_line(
+                vec![
+                    top,
+                    right,
+                    c + Vec2::new(10.0, 5.0),
+                    bottom,
+                    c + Vec2::new(-10.0, 5.0),
+                    left,
+                ],
+                s,
+            ));
+            for (a, b) in [(left, c), (right, c), (c, bottom)] {
+                p.line_segment([a, b], s);
+            }
+        }
+        SidebarTab::Settings => {
+            p.circle_stroke(c, 7.5, s);
+            p.circle_stroke(c, 3.0, s);
+            for i in 0..8 {
+                let v = Vec2::angled(i as f32 * std::f32::consts::TAU / 8.0);
+                p.line_segment([c + v * 7.5, c + v * 11.0], Stroke::new(2.5, ink));
+            }
+        }
+    }
+}
+
+fn tool_icon(p: &egui::Painter, c: Pos2, tool: Tool, ink: Color32) {
+    let s = Stroke::new(1.4, ink);
+    match tool {
+        Tool::Select => {
+            p.add(egui::Shape::closed_line(
+                vec![
+                    c + Vec2::new(-6.0, -9.0),
+                    c + Vec2::new(-5.0, 9.0),
+                    c + Vec2::new(0.0, 4.0),
+                    c + Vec2::new(6.0, 8.0),
+                    c + Vec2::new(8.0, 5.0),
+                    c + Vec2::new(2.0, 1.0),
+                    c + Vec2::new(8.0, -2.0),
+                ],
+                s,
+            ));
+        }
+        Tool::Rectangle => rough_rect(p, Rect::from_center_size(c, Vec2::new(18.0, 16.0)), s, 0),
+        Tool::Arrow => draw_arrow(
+            p,
+            c + Vec2::new(-9.0, 7.0),
+            c + Vec2::new(9.0, -7.0),
+            s,
+            0.8,
+            0,
+        ),
+        Tool::Text => {
+            p.text(
+                c,
+                Align2::CENTER_CENTER,
+                "T",
+                FontId::proportional(23.0),
+                ink,
+            );
+        }
+        Tool::Line => {
+            p.line_segment([c + Vec2::new(-8.0, 8.0), c + Vec2::new(8.0, -8.0)], s);
+        }
+        Tool::Pencil => {
+            p.add(egui::Shape::line(
+                vec![
+                    c + Vec2::new(-9.0, 5.0),
+                    c + Vec2::new(-5.0, -4.0),
+                    c + Vec2::new(0.0, 5.0),
+                    c + Vec2::new(4.0, -5.0),
+                    c + Vec2::new(9.0, -1.0),
+                ],
+                s,
+            ));
+        }
+        Tool::Hand => {
+            p.add(egui::Shape::line(
+                vec![
+                    c + Vec2::new(-7.0, 0.0),
+                    c + Vec2::new(-8.0, -3.0),
+                    c + Vec2::new(-5.0, -4.0),
+                    c + Vec2::new(-3.0, 0.0),
+                    c + Vec2::new(-3.0, -9.0),
+                    c + Vec2::new(0.0, -9.0),
+                    c + Vec2::new(0.0, -2.0),
+                    c + Vec2::new(2.0, -8.0),
+                    c + Vec2::new(5.0, -7.0),
+                    c + Vec2::new(5.0, -1.0),
+                    c + Vec2::new(8.0, -3.0),
+                    c + Vec2::new(9.0, 0.0),
+                    c + Vec2::new(6.0, 8.0),
+                    c + Vec2::new(-1.0, 9.0),
+                    c + Vec2::new(-7.0, 0.0),
+                ],
+                s,
+            ));
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn shell_frame(editor: &mut Editor, size: Vec2, events: Vec<egui::Event>) -> egui::FullOutput {
+        let ctx = editor.context.clone();
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                editor.titlebar(ctx);
+                editor.sidebar_ui(ctx);
+                editor.canvas_ui(ctx);
+                editor.toolbar(ctx);
+            },
+        )
+    }
+
+    #[test]
+    fn sidebar_clicks_expand_switch_and_collapse_without_changing_the_patch() {
+        let mut e = Editor::create(egui::Context::default(), false);
+        let project = e.project.clone();
+        let graph = e.graph.clone();
+        let size = Vec2::new(1280.0, 860.0);
+        shell_frame(&mut e, size, vec![]);
+        let rail_canvas = e.canvas;
+        let modules = Pos2::new(38.0, 153.0);
+        shell_frame(
+            &mut e,
+            size,
+            vec![egui::Event::PointerMoved(modules), button(modules, true)],
+        );
+        shell_frame(&mut e, size, vec![button(modules, false)]);
+        assert!(e.sidebar == Some(SidebarTab::Modules));
+        assert!(e.canvas.left() > rail_canvas.left() + 250.0);
+        let projects = Pos2::new(38.0, 317.0);
+        shell_frame(
+            &mut e,
+            size,
+            vec![egui::Event::PointerMoved(projects), button(projects, true)],
+        );
+        shell_frame(&mut e, size, vec![button(projects, false)]);
+        assert!(e.sidebar == Some(SidebarTab::Projects));
+        let hamburger = Pos2::new(38.0, 77.0);
+        shell_frame(
+            &mut e,
+            size,
+            vec![
+                egui::Event::PointerMoved(hamburger),
+                button(hamburger, true),
+            ],
+        );
+        shell_frame(&mut e, size, vec![button(hamburger, false)]);
+        shell_frame(&mut e, size, vec![]);
+        assert!(e.sidebar_hidden);
+        assert!(e.canvas.left() < rail_canvas.left() - 60.);
+        let restore = Pos2::new(115., 21.);
+        shell_frame(
+            &mut e,
+            size,
+            vec![egui::Event::PointerMoved(restore), button(restore, true)],
+        );
+        shell_frame(&mut e, size, vec![button(restore, false)]);
+        assert!(!e.sidebar_hidden);
+        assert!(
+            e.sidebar == Some(SidebarTab::Projects),
+            "Menu reopens the last section"
+        );
+        e.sync_graph();
+        assert_eq!(e.project, project);
+        assert_eq!(e.graph, graph);
+        assert!(!e.dirty());
+    }
+
+    #[test]
+    fn unified_toolbar_stays_centered_and_fits_with_sidebar_open_or_closed() {
+        for width in [760.0, 1280.0] {
+            for sidebar in [None, Some(SidebarTab::Modules)] {
+                let mut e = Editor::create(egui::Context::default(), false);
+                e.sidebar = sidebar;
+                for _ in 0..3 {
+                    shell_frame(&mut e, Vec2::new(width, 860.0), vec![]);
+                }
+                let tools = e.context.memory(|m| m.area_rect("tools").unwrap());
+                assert!(
+                    (tools.center().x - e.canvas.center().x).abs() < 1.0,
+                    "{tools:?} {:?}",
+                    e.canvas
+                );
+                assert!(tools.left() >= e.canvas.left() && tools.right() <= e.canvas.right());
+                assert!(tools.top() >= TITLEBAR_HEIGHT);
+                assert!(e.context.memory(|m| m.area_rect("transport").is_none()));
+            }
+        }
+    }
+
+    #[test]
+    fn window_title_tracks_project_changes_and_save_state() {
+        let mut e = Editor::create(egui::Context::default(), false);
+        let size = Vec2::new(1280.0, 860.0);
+        shell_frame(&mut e, size, vec![]);
+        assert_eq!(e.window_title, "Sequence sketches — Squigs");
+        e.project.title = "My patch".into();
+        shell_frame(&mut e, size, vec![]);
+        assert_eq!(e.window_title, "My patch • — Squigs");
+        e.saved = e.project.clone();
+        shell_frame(&mut e, size, vec![]);
+        assert_eq!(e.window_title, "My patch — Squigs");
+    }
+
+    #[test]
+    fn ghost_controls_toggle_in_place_without_changing_sound() {
+        let mut e = editor();
+        e.project = Project::default();
+        e.sync_graph();
+        frame(&mut e, vec![]);
+        let id = 4;
+        let before = e.graph.clone();
+        e.parameter_menu = Some(id);
+        let a = e.ghost_rect(id, Param::Cutoff).unwrap();
+        let b = e.ghost_rect(id, Param::Resonance).unwrap();
+        e.toggle_parameter(id, Param::Cutoff);
+        assert!(e.chip_rect(id, Param::Cutoff).is_none());
+        assert_eq!(e.ghost_rect(id, Param::Cutoff).unwrap(), a);
+        assert_eq!(e.chip_rect(id, Param::Resonance).unwrap(), b);
+        e.sync_graph();
+        assert_eq!(e.graph, before);
+        e.toggle_parameter(id, Param::Cutoff);
+        assert_eq!(e.chip_rect(id, Param::Cutoff).unwrap(), a);
+    }
+    #[test]
+    fn shown_parameters_pack_against_module_and_gate_boxes_toggle() {
+        let mut e = editor();
+        e.project = Project::default();
+        let id = 4;
+        e.project.element_mut(id).unwrap().exposed = Some(vec![]);
+        e.toggle_parameter(id, Param::Cutoff);
+        let (at, size) = e.project.parameter_bounds(id, Param::Cutoff).unwrap();
+        let Drawing::Rectangle { position, .. } = e.project.element(id).unwrap().drawing else {
+            panic!()
+        };
+        assert_eq!(at[1] + size[1], position[1]);
+        e.toggle_parameter(id, Param::Resonance);
+        e.toggle_parameter(id, Param::Resonance);
+        assert_eq!(
+            e.project.parameter_bounds(id, Param::Cutoff).unwrap(),
+            (at, size)
+        );
+        let id = e.project.add(
+            Drawing::Rectangle {
+                position: [100., 300.],
+                size: [360., 170.],
+                text: "STEPS".into(),
+            },
+            INK,
+        );
+        e.sync_graph();
+        frame(&mut e, vec![]);
+        let r = e.pattern_rect(id).unwrap();
+        let cell = Editor::gate_cell(r, 8, 2).center();
+        let ctx = e.context.clone();
+        let before = e.project.clone();
+        e.click(&ctx, e.world(cell));
+        assert!(
+            e.project
+                .element(id)
+                .unwrap()
+                .module()
+                .unwrap()
+                .pattern
+                .enabled[2]
+        );
+        e.click(&ctx, e.world(cell));
+        assert!(
+            !e.project
+                .element(id)
+                .unwrap()
+                .module()
+                .unwrap()
+                .pattern
+                .enabled[2]
+        );
+        e.undo();
+        e.undo();
+        assert_eq!(e.project, before);
+    }
+    #[test]
+    fn plus_is_centered_and_clear_of_shown_and_ghost_controls() {
+        let mut e = editor();
+        let id = e.project.add(
+            Drawing::Rectangle {
+                position: [250., 300.],
+                size: [140., 80.],
+                text: "OSC".into(),
+            },
+            INK,
+        );
+        e.project.element_mut(id).unwrap().exposed = Some(vec![]);
+        for menu in [None, Some(id)] {
+            e.parameter_menu = menu;
+            let element = e.project.element(id).unwrap();
+            let plus = e.plus_position(element).unwrap();
+            assert_eq!(plus.x, e.bounds(element).unwrap().center().x);
+            assert_eq!(e.plus_hit(e.world(plus)), Some(id));
+            if menu.is_some() {
+                for p in Kind::Osc.parameters() {
+                    assert!(plus.y < e.ghost_rect(id, *p).unwrap().top() - 10.);
+                }
+            }
+        }
+    }
+    #[test]
+    fn clock_inline_accepts_bpm_and_preserves_hertz_in_graph() {
+        let mut e = editor();
+        let ctx = e.context.clone();
+        let id = e.project.add(
+            Drawing::Rectangle {
+                position: [100., 180.],
+                size: module_size(Kind::Clock),
+                text: "CLOCK\nBPM 120".into(),
+            },
+            INK,
+        );
+        e.sync_graph();
+        let r = e.chip_rect(id, Param::Frequency).unwrap();
+        e.click(&ctx, e.world(r.center()));
+        assert_eq!(e.inline_edit.as_ref().unwrap().text, "120");
+        e.inline_edit.as_mut().unwrap().text = "135.5 BPM".into();
+        e.finish_inline();
+        let m = e.project.element(id).unwrap().module().unwrap();
+        assert!((m.frequency * 60. - 135.5).abs() < 0.001);
+        assert_eq!(Param::Frequency.format_value(&m), "135.5 BPM");
+        e.undo();
+        assert_eq!(
+            e.project.element(id).unwrap().module().unwrap().frequency,
+            2.
+        );
+    }
+    #[test]
+    fn ui_control_click_drag_and_note_erase_are_undoable() {
+        let mut e = editor();
+        let ctx = e.context.clone();
+        let id = e.project.add(
+            Drawing::Rectangle {
+                position: [100., 180.],
+                size: module_size(Kind::Dc),
+                text: "TOGGLE\nVALUE 0".into(),
+            },
+            INK,
+        );
+        e.sync_graph();
+        let r = e.visual_rect(id).unwrap();
+        e.click(&ctx, e.world(r.center()));
+        assert_eq!(e.project.element(id).unwrap().module().unwrap().value, 1.);
+        e.undo();
+        assert_eq!(e.project.element(id).unwrap().module().unwrap().value, 0.);
+        *e.project.element_mut(id).unwrap().text_mut().unwrap() = "FADER\nVALUE 0".into();
+        drag(&mut e, r.center(), r.center_top());
+        assert_eq!(e.project.element(id).unwrap().module().unwrap().value, 1.);
+        let roll = e.project.add(
+            Drawing::Rectangle {
+                position: [300., 180.],
+                size: module_size(Kind::PianoRoll),
+                text: "PIANO ROLL\nNOTES\nROOT 48".into(),
+            },
+            INK,
+        );
+        let r = e.instrument_rect(roll).unwrap();
+        let pos = r.center() + Vec2::new(3., 3.);
+        e.click(&ctx, e.world(pos));
+        assert_eq!(
+            e.project
+                .element(roll)
+                .unwrap()
+                .module()
+                .unwrap()
+                .roll
+                .notes
+                .len(),
+            1
+        );
+        e.erase_roll(roll, pos);
+        assert!(e
+            .project
+            .element(roll)
+            .unwrap()
+            .module()
+            .unwrap()
+            .roll
+            .notes
+            .is_empty());
+        e.undo();
+        assert_eq!(
+            e.project
+                .element(roll)
+                .unwrap()
+                .module()
+                .unwrap()
+                .roll
+                .notes
+                .len(),
+            1
+        );
+    }
+    #[test]
+    fn piano_roll_canvas_add_move_resize_and_undo() {
+        let mut e = editor();
+        let ctx = e.context.clone();
+        let id = e.project.add(
+            Drawing::Rectangle {
+                position: [100., 180.],
+                size: module_size(Kind::PianoRoll),
+                text: "PIANO ROLL\nNOTES\nLENGTH 16\nROOT 48".into(),
+            },
+            INK,
+        );
+        e.sync_graph();
+        let r = e.instrument_rect(id).unwrap();
+        let dx = r.width() / 16.;
+        let dy = r.height() / 24.;
+        let pos = Pos2::new(r.left() + dx * 2.5, r.bottom() - dy * 12.5);
+        e.click(&ctx, e.world(pos));
+        let note = e.project.element(id).unwrap().module().unwrap().roll.notes[0].clone();
+        assert_eq!((note.start, note.length, note.pitch), (2, 1, 60));
+        let start = Pos2::new(r.left() + dx * 3. - 2., pos.y);
+        drag(&mut e, start, start + Vec2::new(dx * 2., 0.));
+        assert_eq!(
+            e.project.element(id).unwrap().module().unwrap().roll.notes[0].length,
+            3
+        );
+        drag(&mut e, pos, pos + Vec2::new(dx, -dy * 2.));
+        let n = e.project.element(id).unwrap().module().unwrap().roll.notes[0].clone();
+        assert_eq!((n.start, n.length, n.pitch), (3, 3, 62));
+        e.undo();
+        let n = e.project.element(id).unwrap().module().unwrap().roll.notes[0].clone();
+        assert_eq!((n.start, n.pitch), (2, 60));
+        e.undo();
+        assert_eq!(
+            e.project.element(id).unwrap().module().unwrap().roll.notes[0].length,
+            1
+        );
+        e.undo();
+        assert!(e
+            .project
+            .element(id)
+            .unwrap()
+            .module()
+            .unwrap()
+            .roll
+            .notes
+            .is_empty());
+    }
+    #[test]
+    fn piano_transpose_buttons_are_undoable_and_voice_ports_are_patchable() {
+        let mut e = editor();
+        let ctx = e.context.clone();
+        let id = e.project.add(
+            Drawing::Rectangle {
+                position: [100., 180.],
+                size: module_size(Kind::PianoRoll),
+                text: "PIANO ROLL".into(),
+            },
+            INK,
+        );
+        e.sync_graph();
+        let notes = e
+            .project
+            .element(id)
+            .unwrap()
+            .module()
+            .unwrap()
+            .roll
+            .clone();
+        // Click the +12 octave button, then the −1 semitone button.
+        for x in [157., 73.] {
+            let pos = e.screen([100. + x, 180. + 48.]);
+            e.click(&ctx, e.world(pos));
+        }
+        let m = e.project.element(id).unwrap().module().unwrap();
+        assert_eq!(m.semitones, 11.);
+        assert_eq!(m.roll, notes);
+        e.undo();
+        assert_eq!(
+            e.project.element(id).unwrap().module().unwrap().semitones,
+            12.
+        );
+        e.undo();
+        assert_eq!(
+            e.project.element(id).unwrap().module().unwrap().semitones,
+            0.
+        );
+        for ports in parser::VOICE_OUTPUTS {
+            for output in ports {
+                let pos = e.screen(e.project.output_position(id, output).unwrap());
+                assert!(!e.instrument_rect(id).unwrap().contains(pos));
+                assert_eq!(e.output_hit(pos), Some((id, output)));
+            }
+        }
+    }
+    #[test]
+    fn keyboard_selection_preserves_playing_keys_and_pan_drag_is_undoable() {
+        let mut e = editor();
+        let ctx = e.context.clone();
+        let keys = e.project.add(
+            Drawing::Rectangle {
+                position: [50., 100.],
+                size: module_size(Kind::Keyboard),
+                text: "KEYBOARD".into(),
+            },
+            INK,
+        );
+        let pan = e.project.add(
+            Drawing::Rectangle {
+                position: [650., 200.],
+                size: module_size(Kind::Pan),
+                text: "PAN".into(),
+            },
+            INK,
+        );
+        e.sync_graph();
+        e.selection = [keys].into_iter().collect();
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![key_event(Key::A, egui::Modifiers::NONE, false)],
+                ..Default::default()
+            },
+            |ctx| e.keyboard(ctx),
+        );
+        assert!(e.tool == Tool::Select);
+        frame(&mut e, vec![]);
+        let r = e.instrument_rect(pan).unwrap();
+        drag(&mut e, r.center(), r.right_center());
+        assert_eq!(e.project.element(pan).unwrap().module().unwrap().pan, 1.);
+        e.undo();
+        assert_eq!(e.project.element(pan).unwrap().module().unwrap().pan, 0.);
+    }
+
+    #[test]
+    fn resonator_canvas_edits_tuning_level_and_decay_with_undo() {
+        let mut e = editor();
+        let id = e.project.add(
+            Drawing::Rectangle {
+                position: [100.0, 180.0],
+                size: module_size(Kind::Modal),
+                text: "MODAL".into(),
+            },
+            INK,
+        );
+        e.sync_graph();
+        frame(&mut e, vec![]);
+        let original = e.project.clone();
+        let r = e.resonator_rect(id).unwrap();
+        let at = Pos2::new(r.left() + (4.0_f32).log(64.0) * r.width(), r.top());
+        assert_eq!(e.resonator_hit(at), Some((id, 0)));
+        drag(
+            &mut e,
+            at,
+            at + Vec2::new(r.width() / 6.0, r.height() * 0.3),
+        );
+        let m = e.project.element(id).unwrap().module().unwrap();
+        assert!((m.modes[0].ratio - 2.0).abs() < 0.001);
+        assert!((m.modes[0].level - 0.7).abs() < 0.001);
+        assert_eq!(m.modes[1], exaclibre::resonator::default_modes()[1]);
+        e.undo();
+        assert_eq!(e.project, original);
+        e.gesture = Some(Gesture::Resonator {
+            id,
+            index: 0,
+            origin: at,
+            original: exaclibre::resonator::default_modes()[0],
+            decay: true,
+            before: original.clone(),
+        });
+        e.update_drag(at - Vec2::new(0.0, r.height() * 0.25));
+        e.end_drag(&e.context.clone());
+        let m = e.project.element(id).unwrap().module().unwrap();
+        assert!(m.modes[0].decay > 2.0);
+        assert_eq!(m.modes[0].ratio, 1.0);
+        assert_eq!(m.modes[0].level, 1.0);
+        e.undo();
+        assert_eq!(e.project, original);
+    }
+
+    #[test]
+    fn visual_envelope_and_mixer_edits_are_undoable() {
+        let mut e = editor();
+        let env = e.project.add(
+            Drawing::Rectangle {
+                position: [80.0, 150.0],
+                size: module_size(Kind::Adsr),
+                text: "ADSR".into(),
+            },
+            INK,
+        );
+        let mix = e.project.add(
+            Drawing::Rectangle {
+                position: [500.0, 150.0],
+                size: module_size(Kind::Mix),
+                text: "MIX".into(),
+            },
+            INK,
+        );
+        e.sync_graph();
+        frame(&mut e, vec![]);
+        let original = e.project.clone();
+        let r = e.visual_rect(env).unwrap();
+        e.gesture = Some(Gesture::Visual {
+            id: env,
+            parameter: Param::Sustain,
+            before: original.clone(),
+        });
+        e.update_drag(Pos2::new(r.center().x, r.top() + r.height() * 0.25));
+        e.end_drag(&e.context.clone());
+        assert!((e.project.element(env).unwrap().module().unwrap().sustain - 0.75).abs() < 1e-5);
+        e.undo();
+        assert_eq!(e.project, original);
+        let r = e.visual_rect(mix).unwrap();
+        e.update_visual(mix, Param::LevelB, Pos2::new(r.center().x, r.bottom()));
+        assert_eq!(
+            e.project.element(mix).unwrap().module().unwrap().level_b,
+            -2.0
+        );
+        assert_eq!(Param::Position.edit_value(Kind::ImageFile, 100.0), 1.0);
+        assert_eq!(Param::Formant.edit_value(Kind::Tts, -10.0), 0.25);
+        assert_eq!(Param::Loop.edit_value(Kind::AudioFile, 0.8), 1.0);
+    }
+
+    fn frame(editor: &mut Editor, events: Vec<egui::Event>) {
+        let ctx = editor.context.clone();
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 860.0))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                editor.canvas_ui(ctx);
+            },
+        );
+    }
+    fn button(pos: Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+    fn editor() -> Editor {
+        let mut editor = Editor::create(egui::Context::default(), false);
+        editor.project = Project::empty();
+        editor.graph = Graph::default();
+        editor.fitted = true;
+        editor.pan = Vec2::ZERO;
+        frame(&mut editor, vec![]);
+        editor
+    }
+    fn drag(e: &mut Editor, a: Pos2, b: Pos2) {
+        frame(e, vec![egui::Event::PointerMoved(a), button(a, true)]);
+        frame(e, vec![egui::Event::PointerMoved(b)]);
+        frame(e, vec![button(b, false)]);
+    }
+    fn key_event(key: Key, modifiers: egui::Modifiers, repeat: bool) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat,
+            modifiers,
+        }
+    }
+
+    fn editing_frame(editor: &mut Editor, events: Vec<egui::Event>) {
+        let ctx = editor.context.clone();
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 860.0))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                editor.keyboard(ctx);
+                editor.canvas_ui(ctx);
+                editor.inspector_ui(ctx);
+            },
+        );
+    }
+
+    #[test]
+    fn enter_commits_last_typed_text_closes_inspector_and_records_undo() {
+        let mut e = editor();
+        let id = e.project.add(
+            Drawing::Rectangle {
+                position: [100.0, 100.0],
+                size: [140.0, 80.0],
+                text: String::new(),
+            },
+            INK,
+        );
+        let before = e.project.clone();
+        e.edit_label(id);
+        assert!(e.canvas_label);
+        editing_frame(&mut e, vec![]);
+        editing_frame(&mut e, vec![]);
+        editing_frame(
+            &mut e,
+            vec![
+                egui::Event::Text("OSC".into()),
+                key_event(Key::Enter, egui::Modifiers::NONE, false),
+            ],
+        );
+        assert!(e.inspector.is_none());
+        assert!(!e.context.wants_keyboard_input());
+        assert_eq!(
+            e.project.element_mut(id).unwrap().text_mut().unwrap(),
+            "OSC"
+        );
+        e.sync_graph();
+        assert_eq!(e.graph.nodes.len(), 1);
+        e.undo();
+        assert_eq!(e.project, before);
+    }
+
+    #[test]
+    fn shift_enter_adds_line_and_spaces_type_normally_in_text_editor() {
+        let mut e = editor();
+        let id = e.project.add(
+            Drawing::Rectangle {
+                position: [100.0, 100.0],
+                size: [140.0, 80.0],
+                text: String::new(),
+            },
+            INK,
+        );
+        e.edit_label(id);
+        assert!(e.canvas_label);
+        editing_frame(&mut e, vec![]);
+        editing_frame(&mut e, vec![]);
+        editing_frame(
+            &mut e,
+            vec![
+                egui::Event::Text("OSC".into()),
+                key_event(Key::Enter, egui::Modifiers::SHIFT, false),
+                egui::Event::Text("220".into()),
+            ],
+        );
+        assert_eq!(e.inspector, Some(id));
+        assert_eq!(
+            e.project.element_mut(id).unwrap().text_mut().unwrap(),
+            "OSC\n220"
+        );
+        editing_frame(
+            &mut e,
+            vec![
+                key_event(Key::Space, egui::Modifiers::NONE, false),
+                egui::Event::Text(" ".into()),
+            ],
+        );
+        editing_frame(
+            &mut e,
+            vec![
+                key_event(Key::Space, egui::Modifiers::NONE, true),
+                egui::Event::Text(" ".into()),
+            ],
+        );
+        assert_eq!(
+            e.project.element_mut(id).unwrap().text_mut().unwrap(),
+            "OSC\n220  "
+        );
+        editing_frame(
+            &mut e,
+            vec![
+                key_event(Key::Space, egui::Modifiers::SHIFT, false),
+                egui::Event::Text(" ".into()),
+                egui::Event::Text("Hz".into()),
+            ],
+        );
+        assert_eq!(
+            e.project.element_mut(id).unwrap().text_mut().unwrap(),
+            "OSC\n220   Hz"
+        );
+    }
+
+    #[test]
+    fn live_media_drop_preserves_kind_routes_and_undo() {
+        for kind in [Kind::Picture, Kind::TextFx] {
+            let mut e = editor();
+            e.project = exaclibre::live_media::demo_project();
+            e.sync_graph();
+            let id = e
+                .project
+                .elements
+                .iter()
+                .find(|e| e.module().is_some_and(|m| m.kind == kind))
+                .unwrap()
+                .id;
+            let before = e.project.clone();
+            let asset = exaclibre::media::Asset::from_bytes(
+                "words.txt".into(),
+                String::new(),
+                b"changed source".to_vec(),
+            )
+            .unwrap();
+            let point = e.world(e.bounds(e.project.element(id).unwrap()).unwrap().center());
+            assert_eq!(e.audio_drop_target(point), Some(id));
+            e.add_asset(asset, point, &e.context.clone());
+            e.sync_graph();
+            assert_eq!(e.project.element(id).unwrap().module().unwrap().kind, kind);
+            assert_eq!(e.project.elements.len(), before.elements.len());
+            assert!(e.graph.warnings.is_empty());
+            let saved = project::decode(&serde_json::to_string(&e.project).unwrap()).unwrap();
+            assert_eq!(saved.element(id).unwrap().module().unwrap().kind, kind);
+            e.undo();
+            assert_eq!(e.project, before);
+        }
+    }
+
+    #[test]
+    fn audio_drop_replaces_in_place_keeps_wires_and_is_undoable() {
+        for label in ["AUDIO FILE", "SAMPLER", "GRANULAR"] {
+            let mut e = editor();
+            e.project = exaclibre::sampler::demo_project();
+            let id = e
+                .project
+                .elements
+                .iter()
+                .find(|e| e.module().is_some_and(|m| m.kind == Kind::Sampler))
+                .unwrap()
+                .id;
+            let text = e.project.element_mut(id).unwrap().text_mut().unwrap();
+            *text = format!("{label}\nSPEED -0.5\nLOOP 1\nGAIN 0.6");
+            e.sync_graph();
+            let before = e.project.clone();
+            let mut replacement = e.project.element(id).unwrap().asset.clone().unwrap();
+            replacement.name = "Replacement.wav".into();
+            // Different PCM and key, not just a different filename.
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            {
+                let mut writer = hound::WavWriter::new(
+                    &mut bytes,
+                    hound::WavSpec {
+                        channels: 1,
+                        sample_rate: 48000,
+                        bits_per_sample: 16,
+                        sample_format: hound::SampleFormat::Int,
+                    },
+                )
+                .unwrap();
+                for sample in [100_i16, 200, -100, -200] {
+                    writer.write_sample(sample).unwrap();
+                }
+                writer.finalize().unwrap();
+            }
+            replacement = exaclibre::media::Asset::from_bytes(
+                replacement.name,
+                String::new(),
+                bytes.into_inner(),
+            )
+            .unwrap();
+            let point = e.world(e.bounds(e.project.element(id).unwrap()).unwrap().center());
+            assert_eq!(e.audio_drop_target(point), Some(id));
+            let ctx = e.context.clone();
+            e.add_asset(replacement.clone(), point, &ctx);
+            let mut expected = before.clone();
+            expected.element_mut(id).unwrap().asset = Some(replacement);
+            assert_eq!(e.project, expected); // includes IDs, all cables, controls and geometry
+            let saved = serde_json::to_string(&e.project).unwrap();
+            let restored = project::decode(&saved).unwrap();
+            assert_eq!(restored, expected);
+            assert_eq!(
+                restored.element(id).unwrap().module().unwrap().kind,
+                parser::parse(label).unwrap().kind
+            );
+            e.undo();
+            assert_eq!(e.project, before);
+            e.redo();
+            assert_eq!(e.project, expected);
+        }
+    }
+
+    #[test]
+    fn every_catalog_parameter_has_usable_bounds_and_monotonic_controls() {
+        let mut seen = std::collections::HashSet::new();
+        let modules = exaclibre::catalog::MODULES
+            .iter()
+            .map(|entry| (entry.kind, entry.code))
+            .chain([
+                (Kind::ImageFile, "IMAGE FILE"),
+                (Kind::AudioFile, "AUDIO FILE"),
+                (Kind::TextFile, "TEXT FILE"),
+                (Kind::ByteFile, "BINARY FILE"),
+                (Kind::Tts, "TTS"),
+            ]);
+        for (kind, code) in modules {
+            let module = parser::Module::new(kind);
+            for &param in kind.parameters() {
+                seen.insert(param);
+                let range = param.edit_range(kind);
+                let (min, max) = (*range.start(), *range.end());
+                assert!(
+                    min.is_finite() && max.is_finite() && min < max,
+                    "{kind:?} {param:?}"
+                );
+                assert!(
+                    range.contains(&param.value(&module)),
+                    "default {kind:?} {param:?}"
+                );
+                assert_eq!(
+                    parameter_fraction(kind, param, min),
+                    0.0,
+                    "{kind:?} {param:?}"
+                );
+                assert_eq!(
+                    parameter_fraction(kind, param, max),
+                    1.0,
+                    "{kind:?} {param:?}"
+                );
+                for value in [
+                    min,
+                    min + (max - min) * 0.25,
+                    (min + max) * 0.5,
+                    min + (max - min) * 0.75,
+                    max,
+                ] {
+                    let up = scrub_for_kind(kind, param, value, 10.0, false);
+                    let down = scrub_for_kind(kind, param, value, -10.0, false);
+                    assert!(range.contains(&up) && range.contains(&down));
+                    assert!(up >= value && down <= value, "drag {kind:?} {param:?}");
+                    assert!(
+                        parameter_fraction(kind, param, up)
+                            >= parameter_fraction(kind, param, down)
+                    );
+                    assert_eq!(scrub_for_kind(kind, param, value, 0.0, false), value);
+                    let edited = param.edit_value(kind, value);
+                    let mut text = code.to_string();
+                    param.write(&mut text, edited);
+                    let parsed = parser::parse(&text).unwrap();
+                    assert!(
+                        (param.value(&parsed) - edited).abs() <= 1e-5 * edited.abs().max(1.0),
+                        "roundtrip {kind:?} {param:?}: {text}"
+                    );
+                }
+                for value in [f32::NEG_INFINITY, f32::INFINITY, f32::NAN] {
+                    assert!(range.contains(&param.edit_value(kind, value)));
+                    assert!(parameter_fraction(kind, param, value).is_finite());
+                }
+                assert_eq!(
+                    scrub_for_kind(kind, param, (min + max) * 0.5, -1.0e9, false),
+                    min
+                );
+                assert_eq!(
+                    scrub_for_kind(kind, param, (min + max) * 0.5, 1.0e9, false),
+                    max
+                );
+            }
+        }
+        assert_eq!(
+            seen.len(),
+            parser::PARAMS,
+            "audit must cover every parameter identity: {seen:?}"
+        );
+    }
+
+    #[test]
+    fn specialized_ranges_preserve_meaningful_signed_and_fractional_values() {
+        assert!(scrub_for_kind(Kind::Compare, Param::Threshold, 0.0, -20.0, false) < 0.0);
+        assert_eq!(Param::Ratio.edit_value(Kind::Compressor, 2.5), 2.5);
+        assert_eq!(Param::Ratio.edit_value(Kind::Divider, 2.5), 3.0);
+        assert_eq!(Param::Drive.edit_value(Kind::Drive, -5.0), 0.0);
+        assert_eq!(Param::Speed.edit_value(Kind::Tts, -20.0), -8.0);
+        assert_eq!(Param::Feedback.edit_value(Kind::Delay, 4.0), 1.0);
+        assert_eq!(parameter_fraction(Kind::Mix, Param::LevelA, 0.0), 0.5);
+        let mut compressor = parser::Module::new(Kind::Compressor);
+        compressor.ratio = 2.5;
+        assert_eq!(Param::Ratio.format_value(&compressor), "2.50:1");
+    }
+
+    #[test]
+    fn frequency_controls_bound_drag_entry_labels_and_fill_consistently() {
+        for (kind, label, min, max) in [
+            (Kind::Clock, "CLOCK", 1.0 / 60.0, 10.0),
+            (Kind::Steps, "STEPS", 0.0, 100.0),
+            (Kind::PianoRoll, "PIANO ROLL", 0.0, 100.0),
+            (Kind::Curve, "CURVE", 0.0, 100.0),
+            (Kind::Osc, "OSC", 0.0, 20000.0),
+            (Kind::Lfo, "LFO", 0.0, 20000.0),
+        ] {
+            for fine in [false, true] {
+                assert_eq!(
+                    scrub_for_kind(kind, Param::Frequency, 2.0, -100000.0, fine),
+                    min
+                );
+                assert_eq!(
+                    scrub_for_kind(kind, Param::Frequency, 2.0, 100000.0, fine),
+                    max
+                );
+            }
+            assert_eq!(Param::Frequency.edit_value(kind, -579.0), min);
+            assert_eq!(Param::Frequency.edit_value(kind, 1.0e6), max);
+            for alias in ["FREQ -579", "RATE -579", "-579 Hz", "BPM -84.9"] {
+                let module = parser::parse(&format!("{label}\n{alias}")).unwrap();
+                assert_eq!(module.kind, kind);
+                assert_eq!(module.frequency, min);
+            }
+            assert_eq!(parameter_fraction(kind, Param::Frequency, min), 0.0);
+            assert_eq!(parameter_fraction(kind, Param::Frequency, max), 1.0);
+        }
+        assert_eq!(Param::Direction.edit_value(Kind::Steps, -50.0), -1.0);
+        assert_eq!(Param::ClockInput.edit_value(Kind::Steps, -50.0), 0.0);
+        assert_eq!(Param::Speed.edit_value(Kind::AudioFile, -2.0), -2.0);
+        assert_eq!(Param::Amplitude.edit_value(Kind::Gain, -2.0), -2.0);
+    }
+
+    #[test]
+    fn parameter_drag_is_wide_reversible_zoom_independent_and_fine_continuous() {
+        assert!(scrub_for_kind(Kind::Osc, Param::Attack, 0.005, 100.0, false) > 0.15);
+        assert!(scrub_for_kind(Kind::Osc, Param::Frequency, 220.0, 100.0, false) > 2000.0);
+        assert!((scrub_for_kind(Kind::Osc, Param::Mix, 0.0, 200.0, false) - 1.0).abs() < 1e-6);
+        let up = scrub_for_kind(Kind::Osc, Param::Frequency, 220.0, 40.0, false);
+        assert!(
+            (scrub_for_kind(Kind::Osc, Param::Frequency, up, -40.0, false) - 220.0).abs() < 0.001
+        );
+        assert_eq!(
+            scrub_for_kind(Kind::Osc, Param::Frequency, up, 0.0, true),
+            up
+        );
+        let fine = scrub_for_kind(Kind::Osc, Param::Attack, 0.005, 100.0, true);
+        assert!(fine < 0.01 && fine > 0.005);
+        let mut e = editor();
+        e.project = Project::default();
+        e.sync_graph();
+        let initial = e.project.clone();
+        let mut results = Vec::new();
+        for zoom in [0.5, 1.5] {
+            e.project = initial.clone();
+            e.zoom = zoom;
+            e.sync_graph();
+            let start = e.chip_rect(4, Param::Cutoff).unwrap().center();
+            e.begin_drag(&e.context.clone(), start);
+            e.update_drag(start + Vec2::new(50.0, 0.0));
+            e.end_drag(&e.context.clone());
+            results.push(e.project.clone());
+        }
+        assert_eq!(results[0], results[1]);
+    }
+    #[test]
+    fn canvas_parameter_scrub_and_inline_units_are_undoable_without_inspector() {
+        let mut e = editor();
+        e.project = Project::default();
+        e.sync_graph();
+        frame(&mut e, vec![]);
+        let start = e.chip_rect(4, Param::Cutoff).unwrap().center();
+        let before = e.project.clone();
+        drag(&mut e, start, start + Vec2::new(50.0, 0.0));
+        let Drawing::Rectangle { text, .. } = &e.project.element(4).unwrap().drawing else {
+            panic!()
+        };
+        let m = parser::parse(text).unwrap();
+        assert!(m.cutoff > 800.0);
+        assert!(e.inspector.is_none());
+        e.undo();
+        assert_eq!(e.project, before);
+        e.begin_inline(4, InlineTarget::Parameter(Param::Cutoff));
+        e.inline_edit.as_mut().unwrap().text = "1.2 kHz".into();
+        e.finish_inline();
+        let Drawing::Rectangle { text, .. } = &e.project.element(4).unwrap().drawing else {
+            panic!()
+        };
+        assert_eq!(parser::parse(text).unwrap().cutoff, 1200.0);
+        assert!(e.inspector.is_none());
+        e.undo();
+        assert_eq!(e.project, before);
+    }
+    #[test]
+    fn double_click_parameter_accepts_keyboard_entry_and_escape_cancels() {
+        fn ui(e: &mut Editor, events: Vec<egui::Event>) {
+            let ctx = e.context.clone();
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 860.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    e.keyboard(ctx);
+                    e.canvas_ui(ctx);
+                    e.inline_ui(ctx);
+                },
+            );
+        }
+        fn key(key: Key) -> egui::Event {
+            egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }
+        }
+        let mut e = editor();
+        e.project = Project::default();
+        e.sync_graph();
+        ui(&mut e, vec![]);
+        let chip = e.chip_rect(4, Param::Cutoff).unwrap().center();
+        for _ in 0..2 {
+            ui(
+                &mut e,
+                vec![egui::Event::PointerMoved(chip), button(chip, true)],
+            );
+            ui(&mut e, vec![button(chip, false)]);
+        }
+        assert!(e.inline_edit.is_some());
+        assert!(e.inspector.is_none());
+        ui(&mut e, vec![egui::Event::Text("1.2 kHz".into())]);
+        ui(&mut e, vec![key(Key::Enter)]);
+        assert!(e.inline_edit.is_none());
+        let m = parser::parse(e.project.element_mut(4).unwrap().text_mut().unwrap()).unwrap();
+        assert_eq!(m.cutoff, 1200.0);
+        let before = e.project.clone();
+        e.begin_inline(4, InlineTarget::Parameter(Param::Cutoff));
+        ui(&mut e, vec![]);
+        ui(&mut e, vec![egui::Event::Text("900".into())]);
+        ui(&mut e, vec![key(Key::Escape)]);
+        assert!(e.inline_edit.is_none());
+        assert_eq!(e.project, before);
+    }
+    #[test]
+    fn named_gate_and_trigger_ports_can_be_patched_and_repatched() {
+        let mut e = editor();
+        let source = e.project.add(
+            Drawing::Rectangle {
+                position: [100.0, 300.0],
+                size: [360.0, 170.0],
+                text: "STEPS".into(),
+            },
+            INK,
+        );
+        let target = e.project.add(
+            Drawing::Rectangle {
+                position: [700.0, 400.0],
+                size: [150.0, 90.0],
+                text: "ADSR".into(),
+            },
+            INK,
+        );
+        e.sync_graph();
+        frame(&mut e, vec![]);
+        let gate = e.screen(e.project.output_position(source, Output::Gate).unwrap());
+        let to = e.chip_rect(target, Param::Gate).unwrap().center();
+        drag(&mut e, gate, to);
+        e.sync_graph();
+        let wire = e.project.elements.last().unwrap().id;
+        assert_eq!(e.graph.edges.last().unwrap().output, Output::Gate);
+        e.tool = Tool::Select;
+        e.selection = [wire].into_iter().collect();
+        let trigger = e.screen(e.project.output_position(source, Output::Trigger).unwrap());
+        drag(&mut e, gate, trigger);
+        e.sync_graph();
+        assert_eq!(e.graph.edges.last().unwrap().output, Output::Trigger);
+        let loaded = project::decode(&serde_json::to_string(&e.project).unwrap()).unwrap();
+        assert_eq!(loaded, e.project);
+    }
+    #[test]
+    fn drawing_curve_and_step_bars_updates_the_saved_pattern_in_one_undo_step() {
+        let mut e = editor();
+        let id = e.project.add(
+            Drawing::Rectangle {
+                position: [100.0, 250.0],
+                size: [300.0, 150.0],
+                text: "CURVE\nPOINTS 0 0 0 0 0 0 0 0".into(),
+            },
+            INK,
+        );
+        e.sync_graph();
+        frame(&mut e, vec![]);
+        let before = e.project.clone();
+        let r = e.pattern_rect(id).unwrap();
+        drag(
+            &mut e,
+            r.left_bottom() - Vec2::new(-1.0, 1.0),
+            r.right_top() + Vec2::new(-1.0, 1.0),
+        );
+        let Drawing::Rectangle { text, .. } = &e.project.element(id).unwrap().drawing else {
+            panic!()
+        };
+        let m = parser::parse(text).unwrap();
+        assert!(
+            m.pattern.count == 256 && m.pattern.values[1] < -0.5 && m.pattern.values[254] > 0.5
+        );
+        assert!(e.inspector.is_none());
+        e.undo();
+        assert_eq!(e.project, before);
+    }
+    #[test]
+    fn output_dot_patches_parameter_chips_then_repatches_and_undoes() {
+        let mut e = editor();
+        e.project = Project::default();
+        e.sync_graph();
+        frame(&mut e, vec![]);
+        let source = e
+            .bounds(e.project.element(3).unwrap())
+            .unwrap()
+            .right_center();
+        let cutoff = e.chip_rect(4, Param::Cutoff).unwrap().center();
+        e.tool = Tool::Select;
+        drag(&mut e, source, cutoff);
+        e.sync_graph();
+        let wire = e.project.elements.last().unwrap().id;
+        let edge = e.graph.edges.iter().find(|edge| edge.id == wire).unwrap();
+        assert_eq!(edge.parameter, Some(Param::Cutoff));
+        assert_eq!(edge.gain, 1000.0);
+        let original = e.project.clone();
+        let endpoint = *e
+            .wire_points(e.project.element(wire).unwrap())
+            .last()
+            .unwrap();
+        let resonance = e.chip_rect(4, Param::Resonance).unwrap().center();
+        e.tool = Tool::Select;
+        e.selection = [wire].into_iter().collect();
+        drag(&mut e, endpoint, resonance);
+        e.sync_graph();
+        assert_eq!(
+            e.graph
+                .edges
+                .iter()
+                .find(|edge| edge.id == wire)
+                .unwrap()
+                .parameter,
+            Some(Param::Resonance)
+        );
+        assert_eq!(
+            project::decode(&serde_json::to_string(&e.project).unwrap()).unwrap(),
+            e.project
+        );
+        e.undo();
+        assert_eq!(e.project, original);
+        // Port attachment survives module translation and edits to text order.
+        let before = e.wire_points(e.project.element(wire).unwrap());
+        e.project.element_mut(4).unwrap().translate([30.0, 20.0]);
+        *e.project.element_mut(4).unwrap().text_mut().unwrap() = "LOWPASS\nQ 2\nCUTOFF 1200".into();
+        let after = e.wire_points(e.project.element(wire).unwrap());
+        assert_eq!(
+            *after.last().unwrap() - *before.last().unwrap(),
+            Vec2::new(30.0, 20.0)
+        );
+    }
+    #[test]
+    fn clicking_a_parameter_box_edits_that_parameter() {
+        let mut e = editor();
+        e.project = Project::default();
+        e.sync_graph();
+        let target = e.chip_rect(4, Param::Resonance).unwrap().center();
+        let ctx = e.context.clone();
+        e.click(&ctx, e.world(target));
+        assert_eq!(e.inspector, None);
+        assert!(e.selection.contains(&4));
+        assert!(!e.focus_text);
+    }
+    #[test]
+    fn catalog_placement_creates_real_modules_and_is_undoable() {
+        let mut e = editor();
+        for entry in catalog::MODULES {
+            e.place_module(entry);
+        }
+        assert_eq!(e.graph.nodes.len(), catalog::MODULES.len());
+        assert_eq!(e.project.elements.len(), catalog::MODULES.len());
+        e.undo();
+        e.sync_graph();
+        assert_eq!(e.graph.nodes.len(), catalog::MODULES.len() - 1);
+        e.redo();
+        e.sync_graph();
+        assert_eq!(e.graph.nodes.len(), catalog::MODULES.len());
+        assert_eq!(
+            project::decode(&serde_json::to_string(&e.project).unwrap()).unwrap(),
+            e.project
+        );
+    }
+    #[test]
+    fn curved_self_loops_are_visible_selectable_and_serialized() {
+        let mut e = editor();
+        e.project = Project::default();
+        e.sync_graph();
+        let id = e.project.add(
+            Drawing::Arrow {
+                from: Endpoint {
+                    output: exaclibre::parser::Output::Main,
+                    parameter: None,
+                    position: [0.0; 2],
+                    attached: Some(4),
+                },
+                to: Endpoint {
+                    output: exaclibre::parser::Output::Main,
+                    parameter: None,
+                    position: [0.0; 2],
+                    attached: Some(4),
+                },
+            },
+            INK,
+        );
+        e.sync_graph();
+        let points = e.wire_points(e.project.element(id).unwrap());
+        assert!(points[0].distance(points[48]) > 50.0);
+        assert!(Rect::from_points(&points).width() > 100.0);
+        assert_eq!(e.hit(e.world(points[24])), Some(id));
+        e.selection.insert(id);
+        let ctx = e.context.clone();
+        e.begin_drag(&ctx, points[24]);
+        e.update_drag(points[24] + Vec2::new(50.0, 50.0));
+        e.end_drag(&ctx);
+        assert_ne!(e.project.element(id).unwrap().bend, 0.0);
+        let restored = project::decode(&serde_json::to_string(&e.project).unwrap()).unwrap();
+        assert_eq!(restored, e.project);
+    }
+    #[test]
+    fn canvas_gestures_create_move_connect_and_undo() {
+        let mut e = editor();
+        e.tool = Tool::Rectangle;
+        drag(&mut e, Pos2::new(100.0, 180.0), Pos2::new(270.0, 310.0));
+        assert_eq!(
+            e.project.elements.len(),
+            1,
+            "rectangle drag must create a drawing"
+        );
+        let first = e.project.elements[0].id;
+        *e.project.element_mut(first).unwrap().text_mut().unwrap() = "OSC".into();
+        e.close_inspector();
+        e.tool = Tool::Select;
+        drag(&mut e, Pos2::new(180.0, 240.0), Pos2::new(220.0, 280.0));
+        assert_eq!(
+            e.project.element(first).unwrap().center(),
+            Some([225.0, 285.0])
+        );
+        e.undo();
+        assert_eq!(
+            e.project.element(first).unwrap().center(),
+            Some([185.0, 245.0])
+        );
+        e.tool = Tool::Rectangle;
+        drag(&mut e, Pos2::new(450.0, 180.0), Pos2::new(620.0, 310.0));
+        let second = e.project.elements.last().unwrap().id;
+        *e.project.element_mut(second).unwrap().text_mut().unwrap() = "OUT".into();
+        e.close_inspector();
+        e.tool = Tool::Arrow;
+        drag(&mut e, Pos2::new(200.0, 240.0), Pos2::new(500.0, 240.0));
+        let g = Graph::from_project(&e.project);
+        assert_eq!(g.nodes.len(), 2);
+        assert_eq!(g.edges.len(), 1);
+        let old = e.project.clone();
+        e.selection = [first, second].into_iter().collect();
+        let ctx = e.context.clone();
+        e.copy(&ctx, false);
+        e.paste(&ctx, None);
+        assert_eq!(Graph::from_project(&e.project).edges.len(), 2);
+        e.undo();
+        assert_eq!(e.project, old);
+    }
+    #[test]
+    fn canvas_accepts_coalesced_drag_events() {
+        let mut e = editor();
+        e.tool = Tool::Rectangle;
+        let a = Pos2::new(100.0, 180.0);
+        let b = Pos2::new(270.0, 310.0);
+        frame(&mut e, vec![egui::Event::PointerMoved(a), button(a, true)]);
+        frame(&mut e, vec![egui::Event::PointerMoved(b), button(b, false)]);
+        assert_eq!(e.project.elements.len(), 1);
+        assert_eq!(e.project.elements[0].center(), Some([185.0, 245.0]));
+    }
+
+    #[test]
+    fn canvas_captures_final_pointer_position_on_release() {
+        let mut e = editor();
+        e.tool = Tool::Rectangle;
+        let a = Pos2::new(100.0, 180.0);
+        let b = Pos2::new(270.0, 310.0);
+        frame(&mut e, vec![egui::Event::PointerMoved(a), button(a, true)]);
+        frame(
+            &mut e,
+            vec![egui::Event::PointerMoved(Pos2::new(120.0, 200.0))],
+        );
+        frame(&mut e, vec![egui::Event::PointerMoved(b), button(b, false)]);
+        assert_eq!(e.project.elements[0].center(), Some([185.0, 245.0]));
+    }
+}
