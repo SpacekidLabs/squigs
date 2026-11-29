@@ -26,7 +26,7 @@ static ALLOCATOR: Counted = Counted;
 
 #[test]
 fn live_feedback_playback_and_restart_neither_allocate_nor_free() {
-    let mut project = exaclibre::live_media::demo_project();
+    let mut project = squigs::live_media::demo_project();
     for label in [
         "DELAY",
         "COMB",
@@ -38,16 +38,16 @@ fn live_feedback_playback_and_restart_neither_allocate_nor_free() {
         "PIANO ROLL\nNOTE 0 4 C4 1\nNOTE 0 4 E4 1\nNOTE 0 4 G4 1",
     ] {
         project.add(
-            exaclibre::model::Drawing::Rectangle {
+            squigs::model::Drawing::Rectangle {
                 position: [0.0; 2],
                 size: [100.0; 2],
                 text: label.into(),
             },
-            exaclibre::model::INK,
+            squigs::model::INK,
         );
     }
-    let graph = exaclibre::graph::Graph::from_project(&project);
-    let mut engine = exaclibre::audio::Engine::new(&graph, 44100.0);
+    let graph = squigs::graph::Graph::from_project(&project);
+    let mut engine = squigs::audio::Engine::new(&graph, 44100.0);
     ALLOCS.with(|n| n.set(0));
     FREES.with(|n| n.set(0));
     TRACK.with(|v| v.set(true));

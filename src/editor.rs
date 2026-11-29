@@ -5,7 +5,7 @@ mod resonator;
 use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
-use exaclibre::{
+use squigs::{
     audio::Audio,
     catalog,
     graph::Graph,
@@ -80,7 +80,7 @@ enum Gesture {
         id: Id,
         index: usize,
         origin: Pos2,
-        original: exaclibre::resonator::Mode,
+        original: squigs::resonator::Mode,
         decay: bool,
         before: Project,
     },
@@ -90,7 +90,7 @@ enum Gesture {
         index: usize,
         mode: u8,
         origin: Pos2,
-        original: exaclibre::instruments::Note,
+        original: squigs::instruments::Note,
         before: Project,
     },
     Visual {
@@ -167,12 +167,12 @@ struct InlineEdit {
 
 pub struct Editor {
     library: library::Library,
-    media_worker: exaclibre::speech::Worker,
+    media_worker: squigs::speech::Worker,
     imports_pending: usize,
     pending_speech: HashSet<u64>,
-    speech_cache: HashMap<u64, Result<std::sync::Arc<exaclibre::media::Prepared>, String>>,
+    speech_cache: HashMap<u64, Result<std::sync::Arc<squigs::media::Prepared>, String>>,
     media_textures: HashMap<u64, egui::TextureHandle>,
-    live_previews: HashMap<Id, (exaclibre::live_media::Frame, Option<egui::TextureHandle>)>,
+    live_previews: HashMap<Id, (squigs::live_media::Frame, Option<egui::TextureHandle>)>,
     parameter_menu: Option<Id>,
     keyboard_keys: Vec<Key>,
     context: egui::Context,
@@ -215,12 +215,15 @@ pub struct Editor {
     message: String,
     message_time: f64,
     confirm: Option<PendingAction>,
+    /// A sketch file dropped on the window, opened once the unsaved-changes prompt is answered.
+    dropped_sketch: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy)]
 enum PendingAction {
     New,
     Open,
+    OpenDropped,
     Example,
     Planning,
     Sequencing,
@@ -314,7 +317,7 @@ impl Editor {
             }
         };
         Self {
-            media_worker: exaclibre::speech::Worker::default(),
+            media_worker: squigs::speech::Worker::default(),
             imports_pending: 0,
             pending_speech: HashSet::new(),
             speech_cache: HashMap::new(),
@@ -363,6 +366,7 @@ impl Editor {
             message: String::new(),
             message_time: 0.0,
             confirm: None,
+            dropped_sketch: None,
         }
     }
 
@@ -436,14 +440,14 @@ impl Editor {
     fn poll_media(&mut self, ctx: &egui::Context) {
         while let Ok(reply) = self.media_worker.replies.try_recv() {
             match reply {
-                exaclibre::speech::Reply::Imported(result, point, target) => {
+                squigs::speech::Reply::Imported(result, point, target) => {
                     self.imports_pending = self.imports_pending.saturating_sub(1);
                     match result {
                         Ok(asset) => self.add_asset_to(asset, point, target, ctx),
                         Err(error) => self.notify(ctx, format!("Import: {error}")),
                     }
                 }
-                exaclibre::speech::Reply::Spoken(key, result) => {
+                squigs::speech::Reply::Spoken(key, result) => {
                     self.pending_speech.remove(&key);
                     if let Err(error) = &result {
                         self.notify(ctx, format!("Speech: {error}"));
@@ -462,17 +466,23 @@ impl Editor {
         for (i, file) in dropped.into_iter().enumerate() {
             let point = [point[0] + i as f32 * 28.0, point[1] + i as f32 * 28.0];
             if let Some(path) = file.path {
+                if project::is_sketch(&path) {
+                    // A dropped sketch opens (after the unsaved-changes prompt) instead of
+                    // being imported as media.
+                    self.dropped_sketch = Some(path);
+                    self.request(PendingAction::OpenDropped);
+                    continue;
+                }
                 self.queue_import(path, point, ctx);
             } else if let Some(bytes) = file.bytes {
-                match exaclibre::media::Asset::from_bytes(file.name, String::new(), bytes.to_vec())
-                {
+                match squigs::media::Asset::from_bytes(file.name, String::new(), bytes.to_vec()) {
                     Ok(asset) => self.add_asset(asset, point, ctx),
                     Err(error) => self.notify(ctx, error),
                 }
             }
         }
         for node in &self.graph.nodes {
-            if !exaclibre::live_media::is_live(node.module.kind) {
+            if !squigs::live_media::is_live(node.module.kind) {
                 continue;
             }
             let mut latest = None;
@@ -484,7 +494,7 @@ impl Editor {
                 }
             }
             if latest.is_none() && !self.live_previews.contains_key(&node.id) {
-                latest = exaclibre::live_media::Frame::from_module(&node.module).map(|f| *f);
+                latest = squigs::live_media::Frame::from_module(&node.module).map(|f| *f);
             }
             if let Some(frame) = latest {
                 let entry = self
@@ -495,7 +505,7 @@ impl Editor {
                     let pixels = frame.cells[..frame.len]
                         .iter()
                         .map(|&c| {
-                            let [r, g, b] = exaclibre::live_media::rgb(c);
+                            let [r, g, b] = squigs::live_media::rgb(c);
                             Color32::from_rgb(r, g, b)
                         })
                         .collect();
@@ -522,12 +532,12 @@ impl Editor {
             self.graph
                 .nodes
                 .iter()
-                .any(|n| n.id == *id && exaclibre::live_media::is_live(n.module.kind))
+                .any(|n| n.id == *id && squigs::live_media::is_live(n.module.kind))
         });
         // Textures belong to the UI. Embedded assets are immutable and shared by history.
         for e in &self.project.elements {
             if let Some(data) = e.asset.as_ref().and_then(|a| a.prepared.as_ref()) {
-                if let exaclibre::media::Content::Image {
+                if let squigs::media::Content::Image {
                     rgba,
                     width,
                     height,
@@ -559,14 +569,11 @@ impl Editor {
         }
     }
     fn queue_import(&mut self, path: PathBuf, point: Point, ctx: &egui::Context) {
-        match self
-            .media_worker
-            .jobs
-            .try_send(exaclibre::speech::Job::Import(
-                path,
-                point,
-                self.audio_drop_target(point),
-            )) {
+        match self.media_worker.jobs.try_send(squigs::speech::Job::Import(
+            path,
+            point,
+            self.audio_drop_target(point),
+        )) {
             Ok(()) => {
                 self.imports_pending += 1;
                 self.notify(ctx, "Importing file…");
@@ -599,12 +606,12 @@ impl Editor {
             })
             .map(|e| e.id)
     }
-    fn add_asset(&mut self, asset: exaclibre::media::Asset, point: Point, ctx: &egui::Context) {
+    fn add_asset(&mut self, asset: squigs::media::Asset, point: Point, ctx: &egui::Context) {
         self.add_asset_to(asset, point, self.audio_drop_target(point), ctx);
     }
     fn add_asset_to(
         &mut self,
-        asset: exaclibre::media::Asset,
+        asset: squigs::media::Asset,
         point: Point,
         target: Option<Id>,
         ctx: &egui::Context,
@@ -630,18 +637,18 @@ impl Editor {
             .map(|m| m.kind)
         {
             let data_type = asset.prepared.as_ref().map(|d| d.data_type());
-            let accepts = if exaclibre::live_media::is_live(kind) {
+            let accepts = if squigs::live_media::is_live(kind) {
                 matches!(
                     data_type,
-                    Some(exaclibre::media::DataType::Image | exaclibre::media::DataType::Text)
+                    Some(squigs::media::DataType::Image | squigs::media::DataType::Text)
                 )
             } else {
-                data_type == Some(exaclibre::media::DataType::Audio)
+                data_type == Some(squigs::media::DataType::Audio)
             };
             if !accepts {
                 self.notify(
                     ctx,
-                    if exaclibre::live_media::is_live(kind) {
+                    if squigs::live_media::is_live(kind) {
                         "Drop a picture or UTF-8 text file here."
                     } else {
                         "Drop an audio file here to replace the sample."
@@ -677,14 +684,14 @@ impl Editor {
         }
         let kind = asset.prepared.as_ref().map(|d| d.data_type());
         let label = match kind {
-            Some(exaclibre::media::DataType::Audio) => "AUDIO FILE",
-            Some(exaclibre::media::DataType::Image) => "PICTURE",
-            Some(exaclibre::media::DataType::Text) => "TEXT FX",
+            Some(squigs::media::DataType::Audio) => "AUDIO FILE",
+            Some(squigs::media::DataType::Image) => "PICTURE",
+            Some(squigs::media::DataType::Text) => "TEXT FX",
             _ => "BINARY FILE",
         };
         let live_kind = match kind {
-            Some(exaclibre::media::DataType::Image) => Some(Kind::Picture),
-            Some(exaclibre::media::DataType::Text) => Some(Kind::TextFx),
+            Some(squigs::media::DataType::Image) => Some(Kind::Picture),
+            Some(squigs::media::DataType::Text) => Some(Kind::TextFx),
             _ => None,
         };
         let id = self.project.add(
@@ -834,7 +841,7 @@ impl Editor {
         let Some(m) = e.module() else {
             return;
         };
-        if exaclibre::live_media::is_live(m.kind) {
+        if squigs::live_media::is_live(m.kind) {
             self.paint_live_media(p, e, r, &m);
             return;
         }
@@ -866,7 +873,7 @@ impl Editor {
             return;
         }
         match &data.content {
-            exaclibre::media::Content::Image { width, height, .. } => {
+            squigs::media::Content::Image { width, height, .. } => {
                 if let Some(texture) = self.media_textures.get(&data.key) {
                     let factor = (area.width() / *width as f32).min(area.height() / *height as f32);
                     let dest = Rect::from_center_size(
@@ -881,7 +888,7 @@ impl Editor {
                     );
                 }
             }
-            exaclibre::media::Content::Audio { .. } => {
+            squigs::media::Content::Audio { .. } => {
                 for (i, [lo, hi]) in data.waveform.iter().enumerate() {
                     let x =
                         area.left() + area.width() * i as f32 / data.waveform.len().max(1) as f32;
@@ -902,7 +909,7 @@ impl Editor {
                     );
                 }
             }
-            exaclibre::media::Content::Text { text, .. } => {
+            squigs::media::Content::Text { text, .. } => {
                 let preview: String = text.chars().take(400).collect();
                 let galley = p.layout(
                     preview,
@@ -912,7 +919,7 @@ impl Editor {
                 );
                 p.with_clip_rect(area).galley(area.min, galley, color(INK));
             }
-            exaclibre::media::Content::Bytes(bytes) => {
+            squigs::media::Content::Bytes(bytes) => {
                 let preview = bytes
                     .iter()
                     .take(64)
@@ -935,7 +942,7 @@ impl Editor {
         let mut graph = Graph::from_project(&self.project);
         for node in &mut graph.nodes {
             if node.module.kind == Kind::Tts && !node.module.speech.is_empty() {
-                let key = exaclibre::media::fingerprint(node.module.speech.as_bytes());
+                let key = squigs::media::fingerprint(node.module.speech.as_bytes());
                 if let Some(Ok(pcm)) = self.speech_cache.get(&key) {
                     node.module.speech_pcm = Some(pcm.clone());
                 } else if self.speech_cache.len() + self.pending_speech.len() < 32
@@ -944,7 +951,7 @@ impl Editor {
                     && self
                         .media_worker
                         .jobs
-                        .try_send(exaclibre::speech::Job::Speak(
+                        .try_send(squigs::speech::Job::Speak(
                             key,
                             node.module.speech.to_string(),
                         ))
@@ -1942,7 +1949,7 @@ impl Editor {
                         MUTED,
                     );
                 } else if node.is_some_and(|n| {
-                    n.module.data.is_some() || exaclibre::live_media::is_live(n.module.kind)
+                    n.module.data.is_some() || squigs::live_media::is_live(n.module.kind)
                 }) {
                     self.paint_media(p, e, r);
                 } else if node.is_some_and(|n| n.module.kind == Kind::Tts) {
@@ -2109,7 +2116,7 @@ impl Editor {
                     control,
                     self.zoom,
                 );
-                if e.conversion != exaclibre::media::Conversion::Direct {
+                if e.conversion != squigs::media::Conversion::Direct {
                     p.text(
                         points[points.len() / 2] + Vec2::new(0.0, 14.0 * self.zoom),
                         Align2::CENTER_TOP,
@@ -2119,7 +2126,7 @@ impl Editor {
                     );
                 }
                 if edge.is_some_and(|edge| {
-                    edge.feedback && edge.conversion != exaclibre::media::Conversion::Media
+                    edge.feedback && edge.conversion != squigs::media::Conversion::Media
                 }) {
                     let mid = points[points.len() / 2];
                     p.text(
@@ -2389,7 +2396,7 @@ impl Editor {
     fn target_at(&self, point: Point) -> Endpoint {
         let hit = self.parameter_hit(point);
         Endpoint {
-            output: exaclibre::parser::Output::Main,
+            output: squigs::parser::Output::Main,
             position: point,
             attached: hit.map(|p| p.0).or_else(|| self.rect_hit(point)),
             parameter: hit.map(|p| p.1),
@@ -2616,7 +2623,7 @@ impl Editor {
                         let mut p = (*m.pattern).clone();
                         p.count = m.length.round().clamp(1.0, 32.0) as usize;
                         p.enabled[index] = !p.enabled[index];
-                        exaclibre::sequence::write_pattern(text, &p, "GATES");
+                        squigs::sequence::write_pattern(text, &p, "GATES");
                     }
                 }
                 self.history.record(before, &self.project);
@@ -3053,7 +3060,7 @@ impl Editor {
     fn end_drag(&mut self, _ctx: &egui::Context) {
         match self.gesture.take() {
             Some(Gesture::Rewire { id, before, .. }) => {
-                exaclibre::graph::interpret_new_connection(&mut self.project, id);
+                squigs::graph::interpret_new_connection(&mut self.project, id);
                 self.history.record(before, &self.project);
             }
             Some(
@@ -3135,7 +3142,7 @@ impl Editor {
                             .and_then(|id| self.graph.nodes.iter().find(|n| n.id == id))
                             .is_some_and(|n| {
                                 matches!(n.module.kind, Kind::Steps | Kind::Curve | Kind::Quantizer)
-                                    && n.module.pattern.mode != exaclibre::sequence::ValueMode::Raw
+                                    && n.module.pattern.mode != squigs::sequence::ValueMode::Raw
                             })
                 } else {
                     false
@@ -3147,7 +3154,7 @@ impl Editor {
                     self.project.element_mut(id).unwrap().mapping = Mapping::Replace;
                 }
                 if self.tool == Tool::Arrow {
-                    exaclibre::graph::interpret_new_connection(&mut self.project, id);
+                    squigs::graph::interpret_new_connection(&mut self.project, id);
                 }
                 if self.tool == Tool::Rectangle {
                     self.project.element_mut(id).unwrap().compact = true;
@@ -3260,7 +3267,7 @@ impl Editor {
             }
         }
         if let Ok(json) = serde_json::to_string(&clip) {
-            ctx.copy_text(format!("exaclibre-clipboard:{json}"));
+            ctx.copy_text(format!("squigs-clipboard:{json}"));
         }
         self.clipboard = Some(clip);
         if cut {
@@ -3270,7 +3277,11 @@ impl Editor {
     fn paste(&mut self, ctx: &egui::Context, text: Option<&str>) {
         self.close_inspector();
         let external = text
-            .and_then(|s| s.strip_prefix("exaclibre-clipboard:"))
+            .and_then(|s| {
+                s.strip_prefix("squigs-clipboard:")
+                    // Copied by a build from before the rename.
+                    .or_else(|| s.strip_prefix("exaclibre-clipboard:"))
+            })
             .and_then(|s| project::decode(s).ok());
         let clip = if let Some(p) = external {
             Some(p)
@@ -3831,8 +3842,8 @@ impl Editor {
                 );
                 let label = if !m.pattern.enabled[i] {
                     "—".into()
-                } else if m.pattern.mode == exaclibre::sequence::ValueMode::Notes {
-                    exaclibre::sequence::note_name(m.pattern.values[i])
+                } else if m.pattern.mode == squigs::sequence::ValueMode::Notes {
+                    squigs::sequence::note_name(m.pattern.values[i])
                 } else {
                     format!("{:.1}", m.pattern.values[i])
                 };
@@ -3922,7 +3933,7 @@ impl Editor {
                     }
                 }
             }
-            exaclibre::sequence::write_pattern(text, &pattern, "GATES");
+            squigs::sequence::write_pattern(text, &pattern, "GATES");
             return;
         }
         // Resample existing curves before drawing so untouched regions retain their shape.
@@ -3952,13 +3963,13 @@ impl Editor {
             };
             let y = previous.y + (pos.y - previous.y) * t;
             let value = low + ((r.bottom() - y) / r.height()).clamp(0.0, 1.0) * (high - low);
-            pattern.values[i] = if pattern.mode == exaclibre::sequence::ValueMode::Notes {
+            pattern.values[i] = if pattern.mode == squigs::sequence::ValueMode::Notes {
                 value.round()
             } else {
                 value
             };
         }
-        exaclibre::sequence::write_pattern(
+        squigs::sequence::write_pattern(
             text,
             &pattern,
             if m.kind == Kind::Curve {
@@ -3990,8 +4001,8 @@ impl Editor {
                 }
             ),
             InlineTarget::Step(i) => {
-                if m.pattern.mode == exaclibre::sequence::ValueMode::Notes {
-                    exaclibre::sequence::note_name(m.pattern.values[i])
+                if m.pattern.mode == squigs::sequence::ValueMode::Notes {
+                    squigs::sequence::note_name(m.pattern.values[i])
                 } else {
                     m.pattern.values[i].to_string()
                 }
@@ -4079,15 +4090,15 @@ impl Editor {
                 }
             }
             InlineTarget::Step(i) => {
-                let value = if m.pattern.mode == exaclibre::sequence::ValueMode::Notes {
-                    exaclibre::sequence::note_number(&edit.text).or(numeric)
+                let value = if m.pattern.mode == squigs::sequence::ValueMode::Notes {
+                    squigs::sequence::note_number(&edit.text).or(numeric)
                 } else {
                     numeric
                 };
                 if let Some(value) = value {
                     let mut pattern = (*m.pattern).clone();
                     pattern.values[i] = value;
-                    exaclibre::sequence::write_pattern(
+                    squigs::sequence::write_pattern(
                         text,
                         &pattern,
                         if m.kind == Kind::Curve {
@@ -4289,7 +4300,7 @@ impl Editor {
                         ui.label("Drop another audio file on this module to replace its sample and keep all connections. Sampler Position sets the region start; Granular Position sets the grain center. Trigger restarts; unpatched Trigger plays automatically.");
                     } else { ui.label("Position: 0…1, replaces the internal scan when connected. Negative Speed reverses. Source files are never modified."); }
                 }
-                if e.module().is_some_and(|m| exaclibre::live_media::is_live(m.kind)) {
+                if e.module().is_some_and(|m| squigs::live_media::is_live(m.kind)) {
                     ui.label("Whole picture/text cables feed this module. Feedback reuses its previous result; Frame rate sets the update pace. Freeze holds both the result and scan; Restart restores the source. Images use up to 64×64 pixels; text uses 256 characters. Scan outputs read this live preview. Drop an image/text file to replace the source.");
                 }
                 if let Some(module)=e.module().filter(|m|matches!(m.kind,Kind::Tts|Kind::TextFile|Kind::TextFx)) {
@@ -4371,9 +4382,9 @@ impl Editor {
                 } else if let Drawing::Arrow { from, to } = &mut e.drawing {
                     ui.label("Connection interpretation");
                     egui::ComboBox::from_id_salt("conversion").selected_text(e.conversion.label()).show_ui(ui,|ui| {
-                        for conversion in exaclibre::media::Conversion::ALL {ui.selectable_value(&mut e.conversion,conversion,conversion.label());}
+                        for conversion in squigs::media::Conversion::ALL {ui.selectable_value(&mut e.conversion,conversion,conversion.label());}
                     });
-                    if e.conversion == exaclibre::media::Conversion::Media { ui.label("The complete picture or text is read at the destination’s frame rate. Feedback on the destination blends its own previous result."); } else { ui.label("Conversion runs before amount and offset. Text → speech prepares the complete text off the audio thread."); }
+                    if e.conversion == squigs::media::Conversion::Media { ui.label("The complete picture or text is read at the destination’s frame rate. Feedback on the destination blends its own previous result."); } else { ui.label("Conversion runs before amount and offset. Text → speech prepares the complete text off the audio thread."); }
                     if let Some((kind, ports))=&source_kind {
                         egui::ComboBox::from_id_salt("source_port").selected_text(kind.output_label(from.output)).show_ui(ui, |ui| {
                             for &port in ports { ui.selectable_value(&mut from.output, port, kind.output_label(port)); }
@@ -4400,7 +4411,7 @@ impl Editor {
                                 if ui.selectable_value(&mut e.mapping, Mapping::Octaves, "Octaves").changed() { e.amount = 1.0; }
                             });
                         }
-                        if e.conversion != exaclibre::media::Conversion::Media {
+                        if e.conversion != squigs::media::Conversion::Media {
                         let unit = if e.mapping == Mapping::Octaves { "oct" } else { to.parameter.map(|p| p.unit()).unwrap_or("×") };
                         ui.horizontal(|ui| { ui.label("Amount"); ui.add(egui::DragValue::new(&mut e.amount).speed(0.01).suffix(format!(" {unit}"))); });
                         ui.horizontal(|ui| { ui.label("Offset"); ui.add(egui::DragValue::new(&mut e.offset).speed(0.01).suffix(format!(" {unit}"))); });
@@ -4438,11 +4449,22 @@ impl Editor {
         if self.inspector.is_some() {
             self.edit_before = Some(self.project.clone());
         }
-        let path = if save_as || self.path.is_none() {
-            rfd::FileDialog::new()
-                .add_filter("Squigs sketch", &["exaclibre", "json"])
-                .set_file_name("my-sketch.exaclibre")
-                .save_file()
+        // A sketch opened from a legacy .exaclibre file is saved under a new .squigs name,
+        // so the old file is left as it was.
+        let legacy = self.path.as_deref().filter(|p| project::is_legacy(p));
+        let path = if save_as || self.path.is_none() || legacy.is_some() {
+            let mut dialog = rfd::FileDialog::new()
+                .add_filter("Squigs sketch", &[project::EXTENSION])
+                .set_file_name(format!("my-sketch.{}", project::EXTENSION));
+            if let Some(old) = self.path.as_deref() {
+                if let Some(dir) = old.parent() {
+                    dialog = dialog.set_directory(dir);
+                }
+                if let Some(stem) = old.file_stem().and_then(|s| s.to_str()) {
+                    dialog = dialog.set_file_name(format!("{stem}.{}", project::EXTENSION));
+                }
+            }
+            dialog.save_file()
         } else {
             self.path.clone()
         };
@@ -4485,11 +4507,11 @@ impl Editor {
                 self.project = if matches!(action, PendingAction::New) {
                     Project::empty()
                 } else if matches!(action, PendingAction::LiveMedia) {
-                    exaclibre::live_media::demo_project()
+                    squigs::live_media::demo_project()
                 } else if matches!(action, PendingAction::Resonators) {
-                    exaclibre::resonator::demo_project()
+                    squigs::resonator::demo_project()
                 } else if matches!(action, PendingAction::Samples) {
-                    exaclibre::sampler::demo_project()
+                    squigs::sampler::demo_project()
                 } else if matches!(action, PendingAction::Instruments) {
                     Project::instrument_board()
                 } else if matches!(action, PendingAction::Media) {
@@ -4508,23 +4530,31 @@ impl Editor {
             }
             PendingAction::Open => {
                 if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Squigs sketch", &["exaclibre", "json"])
+                    .add_filter("Squigs sketch", &project::OPEN_EXTENSIONS)
                     .pick_file()
                 {
-                    match project::load(&path) {
-                        Ok(p) => {
-                            let before = std::mem::replace(&mut self.project, p);
-                            self.history.record(before, &self.project);
-                            self.saved = self.project.clone();
-                            self.path = Some(path);
-                            self.selection.clear();
-                            self.fitted = false;
-                            self.notify(ctx, "Sketch opened.");
-                        }
-                        Err(e) => self.notify(ctx, format!("Could not open: {e}")),
-                    }
+                    self.open_sketch(ctx, path);
                 }
             }
+            PendingAction::OpenDropped => {
+                if let Some(path) = self.dropped_sketch.take() {
+                    self.open_sketch(ctx, path);
+                }
+            }
+        }
+    }
+    fn open_sketch(&mut self, ctx: &egui::Context, path: PathBuf) {
+        match project::load(&path) {
+            Ok(p) => {
+                let before = std::mem::replace(&mut self.project, p);
+                self.history.record(before, &self.project);
+                self.saved = self.project.clone();
+                self.path = Some(path);
+                self.selection.clear();
+                self.fitted = false;
+                self.notify(ctx, "Sketch opened.");
+            }
+            Err(e) => self.notify(ctx, format!("Could not open: {e}")),
         }
     }
     fn confirmation(&mut self, ctx: &egui::Context) {
@@ -4608,7 +4638,7 @@ impl Editor {
         );
         if let Some(e) = self.project.element_mut(id) {
             e.compact = true;
-            if exaclibre::live_media::is_live(entry.kind) {
+            if squigs::live_media::is_live(entry.kind) {
                 e.exposed = Some(vec![Param::Feedback, Param::Freeze, Param::FrameRate]);
             } else if matches!(entry.kind, Kind::Tts | Kind::TextFile | Kind::Convert) {
                 e.exposed = Some(vec![]);
@@ -4998,11 +5028,11 @@ fn module_size(kind: Kind) -> [f32; 2] {
         _ => [144.0, 64.0],
     }
 }
-fn pattern_range(mode: exaclibre::sequence::ValueMode) -> (f32, f32) {
+fn pattern_range(mode: squigs::sequence::ValueMode) -> (f32, f32) {
     match mode {
-        exaclibre::sequence::ValueMode::Raw => (-1.0, 1.0),
-        exaclibre::sequence::ValueMode::Hz => (0.0, 1000.0),
-        exaclibre::sequence::ValueMode::Notes => (36.0, 84.0),
+        squigs::sequence::ValueMode::Raw => (-1.0, 1.0),
+        squigs::sequence::ValueMode::Hz => (0.0, 1000.0),
+        squigs::sequence::ValueMode::Notes => (36.0, 84.0),
     }
 }
 fn parse_canvas_number(text: &str) -> Option<f32> {
@@ -5025,12 +5055,12 @@ fn parse_canvas_number(text: &str) -> Option<f32> {
     }
     clean.parse::<f32>().ok().filter(|v| v.is_finite())
 }
-fn paint_scope(p: &egui::Painter, r: Rect, monitor: &exaclibre::audio::Monitor) {
+fn paint_scope(p: &egui::Painter, r: Rect, monitor: &squigs::audio::Monitor) {
     let cursor = monitor.cursor.load(Ordering::Acquire);
-    let values: Vec<f32> = (0..exaclibre::audio::TRACE)
+    let values: Vec<f32> = (0..squigs::audio::TRACE)
         .map(|i| {
             f32::from_bits(
-                monitor.samples[(cursor + i) % exaclibre::audio::TRACE].load(Ordering::Relaxed),
+                monitor.samples[(cursor + i) % squigs::audio::TRACE].load(Ordering::Relaxed),
             )
         })
         .collect();
@@ -5057,7 +5087,7 @@ fn paint_scope(p: &egui::Painter, r: Rect, monitor: &exaclibre::audio::Monitor) 
         MUTED,
     );
 }
-fn scope_widget(ui: &mut egui::Ui, monitor: &exaclibre::audio::Monitor) {
+fn scope_widget(ui: &mut egui::Ui, monitor: &squigs::audio::Monitor) {
     ui.separator();
     let port = monitor
         .output
@@ -5076,7 +5106,7 @@ fn scope_widget(ui: &mut egui::Ui, monitor: &exaclibre::audio::Monitor) {
     monitor.stride.store(stride, Ordering::Relaxed);
 }
 fn pattern_settings(ui: &mut egui::Ui, text: &mut String, m: &parser::Module) {
-    use exaclibre::sequence::{write_pattern, ValueMode};
+    use squigs::sequence::{write_pattern, ValueMode};
     ui.horizontal(|ui| {
         for (mode, label) in [
             (ValueMode::Raw, "Raw"),
@@ -5088,7 +5118,7 @@ fn pattern_settings(ui: &mut egui::Ui, text: &mut String, m: &parser::Module) {
                 if m.kind != Kind::Quantizer {
                     for value in &mut pattern.values {
                         if m.pattern.mode == ValueMode::Notes && mode == ValueMode::Hz {
-                            *value = exaclibre::sequence::hz(*value);
+                            *value = squigs::sequence::hz(*value);
                         } else if m.pattern.mode == ValueMode::Hz && mode == ValueMode::Notes {
                             *value = 69.0 + 12.0 * ((*value).max(0.001) / 440.0).log2();
                         }
@@ -5892,14 +5922,14 @@ mod tests {
         let m = e.project.element(id).unwrap().module().unwrap();
         assert!((m.modes[0].ratio - 2.0).abs() < 0.001);
         assert!((m.modes[0].level - 0.7).abs() < 0.001);
-        assert_eq!(m.modes[1], exaclibre::resonator::default_modes()[1]);
+        assert_eq!(m.modes[1], squigs::resonator::default_modes()[1]);
         e.undo();
         assert_eq!(e.project, original);
         e.gesture = Some(Gesture::Resonator {
             id,
             index: 0,
             origin: at,
-            original: exaclibre::resonator::default_modes()[0],
+            original: squigs::resonator::default_modes()[0],
             decay: true,
             before: original.clone(),
         });
@@ -6117,7 +6147,7 @@ mod tests {
     fn live_media_drop_preserves_kind_routes_and_undo() {
         for kind in [Kind::Picture, Kind::TextFx] {
             let mut e = editor();
-            e.project = exaclibre::live_media::demo_project();
+            e.project = squigs::live_media::demo_project();
             e.sync_graph();
             let id = e
                 .project
@@ -6127,7 +6157,7 @@ mod tests {
                 .unwrap()
                 .id;
             let before = e.project.clone();
-            let asset = exaclibre::media::Asset::from_bytes(
+            let asset = squigs::media::Asset::from_bytes(
                 "words.txt".into(),
                 String::new(),
                 b"changed source".to_vec(),
@@ -6151,7 +6181,7 @@ mod tests {
     fn audio_drop_replaces_in_place_keeps_wires_and_is_undoable() {
         for label in ["AUDIO FILE", "SAMPLER", "GRANULAR"] {
             let mut e = editor();
-            e.project = exaclibre::sampler::demo_project();
+            e.project = squigs::sampler::demo_project();
             let id = e
                 .project
                 .elements
@@ -6183,7 +6213,7 @@ mod tests {
                 }
                 writer.finalize().unwrap();
             }
-            replacement = exaclibre::media::Asset::from_bytes(
+            replacement = squigs::media::Asset::from_bytes(
                 replacement.name,
                 String::new(),
                 bytes.into_inner(),
@@ -6213,7 +6243,7 @@ mod tests {
     #[test]
     fn every_catalog_parameter_has_usable_bounds_and_monotonic_controls() {
         let mut seen = std::collections::HashSet::new();
-        let modules = exaclibre::catalog::MODULES
+        let modules = squigs::catalog::MODULES
             .iter()
             .map(|entry| (entry.kind, entry.code))
             .chain([
@@ -6615,13 +6645,13 @@ mod tests {
         let id = e.project.add(
             Drawing::Arrow {
                 from: Endpoint {
-                    output: exaclibre::parser::Output::Main,
+                    output: squigs::parser::Output::Main,
                     parameter: None,
                     position: [0.0; 2],
                     attached: Some(4),
                 },
                 to: Endpoint {
-                    output: exaclibre::parser::Output::Main,
+                    output: squigs::parser::Output::Main,
                     parameter: None,
                     position: [0.0; 2],
                     attached: Some(4),

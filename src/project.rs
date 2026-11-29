@@ -2,6 +2,28 @@ use crate::model::{Drawing, Project};
 use std::{collections::HashSet, path::Path};
 
 pub const MAX_FILE_BYTES: u64 = 384 * 1024 * 1024;
+
+/// File extension for sketches.
+pub const EXTENSION: &str = "squigs";
+/// Extension used before the rename to Squigs. Still opened; never written.
+pub const LEGACY_EXTENSION: &str = "exaclibre";
+/// Every extension the Open dialog accepts.
+pub const OPEN_EXTENSIONS: [&str; 3] = [EXTENSION, LEGACY_EXTENSION, "json"];
+
+/// True for `.squigs` and legacy `.exaclibre` sketch files (not plain `.json`, which may be anything).
+pub fn is_sketch(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        e.eq_ignore_ascii_case(EXTENSION) || e.eq_ignore_ascii_case(LEGACY_EXTENSION)
+    })
+}
+
+/// True for a legacy `.exaclibre` path, which is saved under a new `.squigs` name instead.
+pub fn is_legacy(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(LEGACY_EXTENSION))
+}
+
 pub fn decode(source: &str) -> Result<Project, String> {
     if source.len() as u64 > MAX_FILE_BYTES {
         return Err("Project exceeds 384 MB.".into());
@@ -132,6 +154,24 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sketch_extensions() {
+        assert!(is_sketch(Path::new("a/b.squigs")));
+        assert!(is_sketch(Path::new("old.EXACLIBRE")));
+        assert!(!is_sketch(Path::new("notes.json")));
+        assert!(!is_sketch(Path::new("kick.wav")));
+        assert!(is_legacy(Path::new("my-sketch.exaclibre")));
+        assert!(!is_legacy(Path::new("my-sketch.squigs")));
+    }
+    #[test]
+    fn legacy_exaclibre_files_still_open() {
+        let dir = std::env::temp_dir().join(format!("squigs-legacy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("my-sketch.exaclibre");
+        save(&old, &Project::default()).unwrap();
+        assert_eq!(load(&old).unwrap(), Project::default());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     #[test]
     fn roundtrip_and_history_restore_graph() {
         let mut p = Project::default();

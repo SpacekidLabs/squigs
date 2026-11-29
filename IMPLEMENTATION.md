@@ -23,7 +23,7 @@ The supplied project vision is the product direction. This increment adds the re
 3. Add composite definitions with stable internal IDs, named ports and mapped macro parameters; preserve them through history, copy/paste and serialization.
 4. Build reusable instrument recipes and nested modules on that foundation, then add bundled musical signals and alias suggestions.
 
-The app-shell update does not change the DSP graph, project schema or legacy `.exaclibre` extension. The Cargo package and bundle identifier remain stable; the user-facing macOS bundle is `Squigs.app`.
+The app-shell update did not change the DSP graph or project schema; the user-facing macOS bundle is `Squigs.app`. The crate, bundle identifier and file extension were renamed to Squigs in 0.11.0 (see below).
 
 ## File and speech test build (0.4)
 
@@ -117,3 +117,7 @@ exact values and restores the harmonic profile. PARTIAL lines preserve the
 profile through the existing project schema, clipboard and history. Existing
 RESONATOR labels retain COMB semantics. The Imaginary materials example uses
 short gated noise bursts and ships with a standalone project and WAV preview.
+
+## Rename to Squigs (0.11.0)
+
+The crate and binary are now `squigs`, the bundle identifier is `com.spacekidlabs.squigs`, and sketches are saved as `.squigs`. The project schema is unchanged (version 2 JSON). Legacy `.exaclibre` files still open through Open, drag-and-drop and `--open`; saving one asks for a new `.squigs` name so the old file is left intact. Dropping a `.squigs` or `.exaclibre` file on the window now opens it as a sketch (after the unsaved-changes prompt) instead of importing it as media. Both extensions are registered as document types in the app bundle. Copy/paste between windows uses a `squigs-clipboard:` prefix and still accepts the old prefix. Session state stays in `~/.squigs`.

@@ -1,13 +1,13 @@
 fn main() {
-    let project = exaclibre::model::Project::instrument_board();
-    exaclibre::project::save(
-        std::path::Path::new("examples/keys-notes-stereo.exaclibre"),
+    let project = squigs::model::Project::instrument_board();
+    squigs::project::save(
+        std::path::Path::new("examples/keys-notes-stereo.squigs"),
         &project,
     )
     .unwrap();
-    exaclibre::audio::render_wav(
+    squigs::audio::render_wav(
         std::path::Path::new("artifacts/keys-notes-stereo.wav"),
-        &exaclibre::graph::Graph::from_project(&project),
+        &squigs::graph::Graph::from_project(&project),
         8.0,
     )
     .unwrap();

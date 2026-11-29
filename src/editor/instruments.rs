@@ -1,5 +1,5 @@
 use super::*;
-use exaclibre::instruments::Note;
+use squigs::instruments::Note;
 const KEYS: [Key; 17] = [
     Key::A,
     Key::W,
@@ -398,7 +398,7 @@ impl Editor {
                     p.text(
                         key.center_bottom() - Vec2::new(0., 5. * self.zoom),
                         Align2::CENTER_BOTTOM,
-                        exaclibre::sequence::note_name(note as f32),
+                        squigs::sequence::note_name(note as f32),
                         FontId::proportional(9. * self.zoom),
                         BG,
                     );
@@ -453,7 +453,7 @@ impl Editor {
                     p.text(
                         cell.left_center() + Vec2::new(2., 0.),
                         Align2::LEFT_CENTER,
-                        exaclibre::sequence::note_name((root + row) as f32),
+                        squigs::sequence::note_name((root + row) as f32),
                         FontId::proportional(8. * self.zoom),
                         MUTED,
                     );

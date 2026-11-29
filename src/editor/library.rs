@@ -1,5 +1,5 @@
 use super::*;
-use exaclibre::media::{Asset, Content};
+use squigs::media::{Asset, Content};
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,

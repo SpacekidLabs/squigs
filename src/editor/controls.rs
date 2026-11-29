@@ -235,7 +235,7 @@ mod tests {
     fn session_reopens_saved_file_and_falls_back_when_missing() {
         let dir = std::env::temp_dir().join(format!("squigs-session-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let sketch = dir.join("sketch.exaclibre");
+        let sketch = dir.join("sketch.squigs");
         let session = dir.join("session.json");
         let mut e = Editor::create(egui::Context::default(), false);
         e.project = Project::empty();

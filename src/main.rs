@@ -5,16 +5,16 @@ fn main() -> eframe::Result {
     if args.get(1).map(String::as_str) == Some("--render") {
         let path = args.get(2).map(String::as_str).unwrap_or("sketch.wav");
         let project = if let Some(path) = args.get(3) {
-            exaclibre::project::load(std::path::Path::new(path)).unwrap_or_else(|e| {
+            squigs::project::load(std::path::Path::new(path)).unwrap_or_else(|e| {
                 eprintln!("{e}");
                 std::process::exit(1)
             })
         } else {
-            exaclibre::model::Project::default()
+            squigs::model::Project::default()
         };
-        if let Err(e) = exaclibre::audio::render_wav(
+        if let Err(e) = squigs::audio::render_wav(
             std::path::Path::new(path),
-            &exaclibre::graph::Graph::from_project(&project),
+            &squigs::graph::Graph::from_project(&project),
             4.0,
         ) {
             eprintln!("{e}");

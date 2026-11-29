@@ -1,13 +1,13 @@
 fn main() {
-    let project = exaclibre::sampler::demo_project();
-    exaclibre::project::save(
-        std::path::Path::new("examples/samples-and-grains.exaclibre"),
+    let project = squigs::sampler::demo_project();
+    squigs::project::save(
+        std::path::Path::new("examples/samples-and-grains.squigs"),
         &project,
     )
     .unwrap();
-    exaclibre::audio::render_wav(
+    squigs::audio::render_wav(
         std::path::Path::new("artifacts/samples-and-grains.wav"),
-        &exaclibre::graph::Graph::from_project(&project),
+        &squigs::graph::Graph::from_project(&project),
         6.0,
     )
     .unwrap();

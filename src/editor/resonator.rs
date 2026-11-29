@@ -1,5 +1,5 @@
 use super::*;
-use exaclibre::resonator::{frequency, write_modes, Mode};
+use squigs::resonator::{frequency, write_modes, Mode};
 
 pub(super) fn settings(ui: &mut egui::Ui, text: &mut String, m: &parser::Module) {
     ui.label("Drag peaks to tune and balance; Shift-drag to change their decay. An input excites the bank. Material stretches tuning; Brightness reduces upper-mode levels.");
@@ -37,7 +37,7 @@ pub(super) fn settings(ui: &mut egui::Ui, text: &mut String, m: &parser::Module)
         }
     });
     if ui.button("Restore harmonic profile").clicked() {
-        modes = exaclibre::resonator::default_modes();
+        modes = squigs::resonator::default_modes();
         changed = true;
     }
     if changed {

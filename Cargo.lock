@@ -1039,22 +1039,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "exaclibre"
-version = "0.1.0"
-dependencies = [
- "base64",
- "cpal",
- "crossbeam-queue",
- "eframe",
- "hound",
- "image",
- "rfd",
- "serde",
- "serde_json",
- "symphonia",
-]
-
-[[package]]
 name = "extended"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2966,6 +2950,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eda41003dc44290527a59b13432d4a0379379fa074b70174882adfbdfd917844"
 dependencies = [
  "bitflags 2.13.2",
+]
+
+[[package]]
+name = "squigs"
+version = "0.11.0"
+dependencies = [
+ "base64",
+ "cpal",
+ "crossbeam-queue",
+ "eframe",
+ "hound",
+ "image",
+ "rfd",
+ "serde",
+ "serde_json",
+ "symphonia",
 ]
 
 [[package]]

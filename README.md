@@ -148,7 +148,7 @@ The supplied Squigs waveform icon is used in the macOS app bundle and the center
 
 The left navigation rail stays compact until you click a section or the hamburger button. Click the active section, the hamburger, or the panel’s × to collapse it. **Modules** searches the existing module catalog; **Library** contains example boards and patch recipes; **Projects** contains new/open/save actions; **Settings** contains canvas, audio, and reference controls. Opening and closing these panels does not change the patch.
 
-The Rust crate, bundle identifier, and `.exaclibre` file format retain their existing identities for compatibility. See [IMPLEMENTATION.md](IMPLEMENTATION.md) for the current implementation compared with the Squigs product vision.
+Sketches are saved as `.squigs` files. Sketches from before the rename (`.exaclibre`) still open: through Open, by dropping them on the window, or with `--open`. Saving one asks for a new `.squigs` name and leaves the old file as it was. See [IMPLEMENTATION.md](IMPLEMENTATION.md) for the current implementation compared with the Squigs product vision.
 
 ## New modules
 
@@ -226,7 +226,7 @@ This is a causal sample-based graph, without an implicit zero-delay algebraic lo
 
 The first nonblank line of a rectangle names its module. Parameters are typed on separate lines (`FREQ 220 Hz`, `TIME 120 ms`, `MIX 35%`). The original text and other notes are retained. Blue parameter ports have stable identities independent of text ordering, aliases, and module movement. Unrecognized labels remain drawings.
 
-Projects use version 2 `.exaclibre` JSON, storing named source outputs and destinations, per-cable mapping and timing, geometry, and original text. This prototype intentionally does not load version 1 patches. Save/open and replacement actions check for unsaved edits. Documents are bounded to 384 MB / 10,000 elements; undo retains 100 snapshots.
+Projects use version 2 `.squigs` JSON, storing named source outputs and destinations, per-cable mapping and timing, geometry, and original text. This prototype intentionally does not load version 1 patches. Save/open and replacement actions check for unsaved edits. Documents are bounded to 384 MB / 10,000 elements; undo retains 100 snapshots.
 
 ## Build and verify
 
@@ -243,7 +243,7 @@ The dev build is optimized for DSP and omits large debug artifacts. Omit `--dev`
 ```sh
 cargo run --example export_starter
 cargo run --example export_reference
-cargo run -- --render artifacts/sequencing.wav examples/sequencing.exaclibre
+cargo run -- --render artifacts/sequencing.wav examples/sequencing.squigs
 ```
 
 The offline renderer uses the same engine and writes four seconds of 48 kHz mono PCM without needing an audio device. Tests cover named routing, sums, polarity, Hz/octave mapping, audio-rate modulation, gate triggering, exact feedback memory, independent cutoff/resonance modulation, all exposed parameters, canvas patching/repatching, serialization, undo, filters, and envelopes.

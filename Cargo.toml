@@ -1,6 +1,6 @@
 [package]
-name = "exaclibre"
-version = "0.1.0"
+name = "squigs"
+version = "0.11.0"
 edition = "2021"
 description = "Draw a synthesizer. A native Rust sketch canvas with live audio."
 license = "MIT"
