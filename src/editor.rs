@@ -3,6 +3,7 @@ mod controls;
 mod instruments;
 mod library;
 mod resonator;
+mod settings;
 use crate::open_files;
 use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
@@ -224,6 +225,9 @@ pub struct Editor {
     recovered: Vec<autosave::Recovered>,
     /// The file recovered work came from; only a suggestion for where to save it.
     recovered_from: Option<PathBuf>,
+    settings: settings::Settings,
+    /// Only set in the real app; tests never touch the user's settings.
+    settings_path: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy)]
@@ -246,6 +250,7 @@ impl Editor {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         {
             let mut editor = Self::create(cc.egui_ctx.clone(), true);
+            editor.start_settings();
             editor.restore_session();
             editor.start_autosave();
             editor
@@ -256,6 +261,7 @@ impl Editor {
         self.project = project::load(path)?;
         self.saved = self.project.clone();
         self.path = Some(path.to_owned());
+        self.remember_sketch(path);
         self.selection.clear();
         self.fitted = false;
         self.sync_graph();
@@ -379,6 +385,8 @@ impl Editor {
             autosave: None,
             recovered: vec![],
             recovered_from: None,
+            settings: Default::default(),
+            settings_path: None,
         }
     }
 
@@ -1255,6 +1263,7 @@ impl Editor {
             self.save(ctx, true);
         }
         ui.add_space(16.0);
+        self.recent_ui(ui, ctx);
         ui.label(
             egui::RichText::new("Your sketches stay on your Mac.")
                 .size(11.0)
@@ -4492,6 +4501,7 @@ impl Editor {
         match project::save(&path, &self.project) {
             Ok(()) => {
                 self.saved = self.project.clone();
+                self.remember_sketch(&path);
                 self.path = Some(path);
                 self.recovered_from = None;
                 self.notify(ctx, "Sketch saved.");
@@ -4587,6 +4597,7 @@ impl Editor {
                 let before = std::mem::replace(&mut self.project, p);
                 self.history.record(before, &self.project);
                 self.saved = self.project.clone();
+                self.remember_sketch(&path);
                 self.path = Some(path);
                 self.recovered_from = None;
                 self.selection.clear();
