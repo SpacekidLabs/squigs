@@ -5,6 +5,7 @@ use crate::{
     drums::{Hat, Kick, Snare},
     parser::{Kind, Module},
     physical::{Blown, Bowed, Plucked, Struck},
+    poly::Player,
     synth::Synth,
 };
 
@@ -13,6 +14,7 @@ pub enum Unit {
     Snare(Snare),
     Hat(Hat),
     Synth(Synth),
+    Voices(Box<Player>),
     Struck(Struck),
     Plucked(Plucked),
     Bowed(Bowed),
@@ -41,6 +43,7 @@ impl Unit {
             Kind::Plucked => Self::Plucked(Plucked::new(rate, seed)),
             Kind::Bowed => Self::Bowed(Bowed::new(rate)),
             Kind::Blown => Self::Blown(Blown::new(rate, seed)),
+            Kind::Voices => Self::Voices(Box::default()),
             _ => return None,
         })
     }
@@ -50,6 +53,7 @@ impl Unit {
             Self::Snare(unit) => *unit = Snare::new(seed),
             Self::Hat(unit) => *unit = Hat::new(seed),
             Self::Synth(unit) => *unit = Synth::default(),
+            Self::Voices(unit) => **unit = Player::default(),
             Self::Struck(unit) => *unit = Struck::default(),
             Self::Plucked(unit) => unit.reset(seed),
             Self::Bowed(unit) => unit.reset(),
@@ -68,6 +72,8 @@ impl Unit {
             Self::Snare(unit) => unit.process(input, m, rate),
             Self::Hat(unit) => unit.process(input, m, rate),
             Self::Synth(unit) => unit.process(m, rate),
+            // Played by the engine, which knows the copies.
+            Self::Voices(_) => 0.0,
             Self::Struck(unit) => unit.process(input, m, rate),
             Self::Plucked(unit) => unit.process(input, m, rate),
             Self::Bowed(unit) => unit.process(input, m, rate),

@@ -198,21 +198,23 @@ impl Editor {
                 .iter()
                 .filter(|n| n.module.kind == Kind::Keyboard)
             {
-                let note = if let Some((_, n)) = mouse.filter(|(id, _)| *id == node.id) {
-                    Some(n)
+                // The last one counts where only one can play.
+                let notes = if let Some((_, n)) = mouse.filter(|(id, _)| *id == node.id) {
+                    vec![n]
                 } else if enabled && selected == Some(node.id) {
                     self.keyboard_keys
-                        .last()
-                        .and_then(|key| KEYS.iter().position(|k| k == key))
+                        .iter()
+                        .filter_map(|key| KEYS.iter().position(|k| k == key))
                         .map(|i| {
                             ((node.module.root.round().clamp(0., 104.) as u8 / 12) * 12 + i as u8)
                                 .min(127)
                         })
+                        .collect()
                 } else {
-                    None
+                    vec![]
                 };
                 if let Some(monitor) = audio.monitor(node.id) {
-                    keyboards.push((monitor, note, node.module.velocity));
+                    keyboards.push((monitor, notes, node.module.velocity));
                 }
             }
         }

@@ -73,3 +73,49 @@ fn live_feedback_playback_and_restart_neither_allocate_nor_free() {
     assert_eq!(ALLOCS.with(Cell::get), 0, "allocations on audio path");
     assert_eq!(FREES.with(Cell::get), 0, "deallocations on audio path");
 }
+
+#[test]
+fn poly_voices_start_steal_and_sleep_without_allocating() {
+    let mut project = squigs::boards::poly_keyboard();
+    let frame = project.elements.iter_mut().find(|e| e.group.is_some());
+    frame.unwrap().group.as_mut().unwrap().voices = 3;
+    let graph = squigs::graph::Graph::from_project(&project);
+    assert_eq!(graph.copies.len(), 3);
+    let keyboard = graph
+        .nodes
+        .iter()
+        .find(|n| n.module.kind == squigs::parser::Kind::Keyboard)
+        .unwrap()
+        .id;
+    let mut engine = squigs::audio::Engine::new(&graph, 44100.0);
+    let mut next = squigs::audio::Engine::new(&graph, 44100.0);
+    let monitors = [
+        engine.monitor(keyboard).unwrap(),
+        next.monitor(keyboard).unwrap(),
+    ];
+    ALLOCS.with(|n| n.set(0));
+    FREES.with(|n| n.set(0));
+    TRACK.with(|v| v.set(true));
+    let mut most = 0;
+    for step in 0..40u8 {
+        let notes = [40 + step, 45 + step % 7, 52, 60 + step % 5];
+        let held = &notes[..step as usize % 5];
+        for monitor in &monitors {
+            monitor.hold(held.iter().map(|n| (*n, 0.8)));
+        }
+        if step == 20 {
+            next.inherit(&mut engine);
+            std::mem::swap(&mut next, &mut engine);
+        }
+        for _ in 0..4410 {
+            engine.sample(true, false);
+        }
+        most = most.max(engine.copies_awake());
+    }
+    engine.restart();
+    engine.sample(true, false);
+    TRACK.with(|v| v.set(false));
+    assert_eq!(most, 3);
+    assert_eq!(ALLOCS.with(Cell::get), 0, "allocations on audio path");
+    assert_eq!(FREES.with(Cell::get), 0, "deallocations on audio path");
+}

@@ -93,3 +93,34 @@ fn cost_per_module() {
         );
     }
 }
+
+/// What sounding and sleeping copies of a poly voice cost.
+#[test]
+#[ignore]
+fn poly_cost() {
+    use squigs::{audio::Engine, parser::Kind};
+    for voices in [1u8, 8] {
+        for notes in [0u8, 1, 2, 4, 8] {
+            let mut project = squigs::boards::poly_keyboard();
+            let frame = project.elements.iter_mut().find(|e| e.group.is_some());
+            frame.unwrap().group.as_mut().unwrap().voices = voices;
+            let graph = Graph::from_project(&project);
+            let keyboard = graph.nodes.iter().find(|n| n.module.kind == Kind::Keyboard);
+            let mut engine = Engine::new(&graph, 48_000.0);
+            let monitor = engine.monitor(keyboard.unwrap().id).unwrap();
+            monitor.hold((0..notes).map(|n| (48 + 3 * n, 0.8)));
+            monitor.play_note((notes > 0).then_some(48), 0.8);
+            for _ in 0..48_000 {
+                engine.sample_stereo(true, false);
+            }
+            let start = std::time::Instant::now();
+            for _ in 0..96_000 {
+                std::hint::black_box(engine.sample_stereo(true, false));
+            }
+            println!(
+                "{voices} voices, {notes} notes: {:.0} ns/sample",
+                start.elapsed().as_nanos() as f32 / 96_000.0
+            );
+        }
+    }
+}

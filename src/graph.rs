@@ -8,6 +8,10 @@ use std::collections::HashMap;
 pub struct Node {
     pub id: Id,
     pub module: Module,
+    /// Which copy of a poly voice it belongs to.
+    pub copy: Option<usize>,
+    /// For what hands out notes: where they come from, and to how many copies.
+    pub notes: Option<(usize, usize)>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Edge {
@@ -21,6 +25,8 @@ pub struct Edge {
     pub offset: f32,
     pub mapping: Mapping,
     pub conversion: crate::media::Conversion,
+    /// It leaves this copy of a poly voice.
+    pub copy: Option<usize>,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Graph {
@@ -28,6 +34,8 @@ pub struct Graph {
     pub edges: Vec<Edge>,
     pub order: Vec<usize>,
     pub warnings: Vec<String>,
+    /// Copies of poly voices, those of a frame next to each other.
+    pub copies: Vec<crate::poly::CopyOf>,
 }
 impl Graph {
     pub fn prepare_speech(&mut self) -> Result<(), String> {
@@ -43,7 +51,12 @@ impl Graph {
         for e in &project.elements {
             if matches!(e.drawing, Drawing::Text{..}) && !project.elements.iter().any(|wire|matches!(&wire.drawing,Drawing::Arrow{from,..} if from.attached==Some(e.id))) {continue;}
             if let Some(module) = e.module() {
-                g.nodes.push(Node { id: e.id, module });
+                g.nodes.push(Node {
+                    id: e.id,
+                    module,
+                    copy: None,
+                    notes: None,
+                });
             }
         }
         let ids: HashMap<_, _> = g.nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
@@ -200,6 +213,7 @@ impl Graph {
                     offset: e.offset,
                     mapping: e.mapping,
                     conversion: e.conversion,
+                    copy: None,
                 });
             }
         }
@@ -208,6 +222,7 @@ impl Graph {
         for (node, _, stroke) in drawn_waves {
             std::sync::Arc::make_mut(&mut g.nodes[node].module.waves).push(stroke);
         }
+        crate::poly::expand(project, &mut g);
         let mut degree = vec![0usize; g.nodes.len()];
         for e in g.edges.iter().filter(|e| !e.feedback) {
             degree[e.to] += 1;

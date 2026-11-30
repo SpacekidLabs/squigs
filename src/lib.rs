@@ -15,6 +15,7 @@ pub mod model;
 pub mod own;
 pub mod parser;
 pub mod physical;
+pub mod poly;
 pub mod project;
 pub mod recipes;
 pub mod recording;

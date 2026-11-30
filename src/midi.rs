@@ -59,6 +59,8 @@ pub struct Notes {
     keyboards: Vec<Arc<Monitor>>,
     /// Keyboards played with the mouse or the computer keyboard right now.
     local: Vec<bool>,
+    /// Notes held on them there, for poly voices.
+    chords: Vec<Vec<(u8, f32)>>,
 }
 impl Notes {
     /// The latest note still held.
@@ -89,11 +91,15 @@ impl Notes {
         self.play();
     }
     /// Called each frame with every keyboard and what is played on it locally.
-    pub fn perform(&mut self, keyboards: Vec<(Arc<Monitor>, Option<u8>, f32)>) {
-        self.local = keyboards.iter().map(|k| k.1.is_some()).collect();
-        for (monitor, note, velocity) in &keyboards {
-            if note.is_some() {
-                monitor.play_note(*note, *velocity);
+    pub fn perform(&mut self, keyboards: Vec<(Arc<Monitor>, Vec<u8>, f32)>) {
+        self.local = keyboards.iter().map(|k| !k.1.is_empty()).collect();
+        self.chords = keyboards
+            .iter()
+            .map(|(_, notes, velocity)| notes.iter().map(|n| (*n, *velocity)).collect())
+            .collect();
+        for (monitor, notes, velocity) in &keyboards {
+            if let Some(note) = notes.last() {
+                monitor.play_note(Some(*note), *velocity);
             }
         }
         self.keyboards = keyboards.into_iter().map(|k| k.0).collect();
@@ -101,6 +107,10 @@ impl Notes {
     }
     fn play(&self) {
         let (note, velocity) = self.current().unzip();
+        for (monitor, chord) in self.keyboards.iter().zip(&self.chords) {
+            let midi = self.held.iter().map(|h| (h.note, h.velocity));
+            monitor.hold(midi.chain(chord.iter().copied()));
+        }
         for (monitor, local) in self.keyboards.iter().zip(&self.local) {
             if !local {
                 monitor.play_note(note, velocity.unwrap_or(0.0));
@@ -168,7 +178,7 @@ mod tests {
         let mut engine = Engine::new(&Graph::from_project(&p), 48_000.0);
         let monitor = engine.monitor(id).unwrap();
         let mut notes = Notes::default();
-        notes.perform(vec![(monitor.clone(), None, 1.0)]);
+        notes.perform(vec![(monitor.clone(), vec![], 1.0)]);
         let state = |engine: &mut Engine| {
             engine.sample(true, false);
             (
@@ -186,12 +196,12 @@ mod tests {
         notes.receive("b", Message::Off { note: 81 });
         assert_eq!(state(&mut engine).0, 440.0, "back to the note still held");
         // A redraw without local playing must not release it.
-        notes.perform(vec![(monitor.clone(), None, 1.0)]);
+        notes.perform(vec![(monitor.clone(), vec![], 1.0)]);
         assert_eq!(state(&mut engine).1, 1.0);
         // The mouse takes over while it is down.
-        notes.perform(vec![(monitor.clone(), Some(57), 1.0)]);
+        notes.perform(vec![(monitor.clone(), vec![57], 1.0)]);
         assert_eq!(state(&mut engine).0, 220.0);
-        notes.perform(vec![(monitor, None, 1.0)]);
+        notes.perform(vec![(monitor, vec![], 1.0)]);
         assert_eq!(state(&mut engine).0, 440.0);
         // Unplugging releases what that device held, and only that.
         notes.receive("b", on(81, 127));

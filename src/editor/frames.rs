@@ -81,7 +81,11 @@ impl Editor {
         }
         let ink = color(e.color);
         let editing = self.canvas_label && self.inspector == Some(e.id);
-        let name = text.lines().next().unwrap_or("");
+        let mut name = text.lines().next().unwrap_or("").to_owned();
+        let voices = e.group.as_ref().map_or(0, |g| g.voices);
+        if voices > 1 {
+            name.push_str(&format!("  ×{voices}"));
+        }
         if e.is_collapsed() {
             p.rect_filled(r, 9.0 * self.zoom, BG);
             rough_rect(p, r, Stroke::new(1.6 * self.zoom.sqrt(), ink), e.id);

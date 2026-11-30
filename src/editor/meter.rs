@@ -48,14 +48,14 @@ impl Editor {
         let Some(audio) = self.audio.as_ref().filter(|_| self.playing) else {
             return;
         };
-        let costs = costliest(
-            self.graph
-                .nodes
-                .iter()
-                .filter_map(|n| Some((n.id, audio.monitor(n.id)?.cost()))),
-            audio.sample_rate,
-            5,
-        );
+        // Copies of a poly voice count as the box they were made from.
+        let mut sums = std::collections::HashMap::new();
+        for n in &self.graph.nodes {
+            if let Some(monitor) = audio.monitor(n.id) {
+                *sums.entry(squigs::poly::original(n.id)).or_insert(0.0) += monitor.cost();
+            }
+        }
+        let costs = costliest(sums.into_iter(), audio.sample_rate, 5);
         if costs.is_empty() {
             return;
         }

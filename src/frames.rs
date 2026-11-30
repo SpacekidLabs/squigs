@@ -18,6 +18,12 @@ pub struct Frame {
     /// Ports that were ever used; they stay when their cable goes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<Port>,
+    /// More than one: played as that many copies by a KEYBOARD or PIANO ROLL.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub voices: u8,
+}
+fn is_zero(n: &u8) -> bool {
+    *n == 0
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Side {

@@ -4647,6 +4647,16 @@ impl Editor {
                             });
                     }
                 }
+                    if let Some(group) = e.group.as_mut() {
+                        ui.horizontal(|ui| {
+                            ui.label("Voices");
+                            let mut voices = group.voices.max(1);
+                            if ui.add(egui::DragValue::new(&mut voices).range(1..=squigs::poly::MOST as u8).speed(0.05)).changed() {
+                                group.voices = if voices > 1 { voices } else { 0 };
+                            }
+                        });
+                        ui.label("More than one: a KEYBOARD or PIANO ROLL outside the frame plays it as that many copies, one per note.");
+                    }
                 if line && line_module.is_none() {
                     ui.label("A drawn line. Draw a cable from it to a module and it starts to sound.");
                 } else if let Some(text) = e.text_mut() {

@@ -11,6 +11,7 @@ pub const BOARDS: &[Board] = &[
     ("Drum machine", drums),
     ("Noise and chaos", chaos),
     ("Four bodies", bodies),
+    ("Poly voice", poly_demo),
 ];
 
 fn finish(mut p: Project, title: &str, hint: &str) -> Project {
@@ -172,6 +173,58 @@ fn bodies() -> Project {
         p,
         "Four bodies",
         "Struck, plucked, bowed and blown. Try audio into a body, or into its Frequency.",
+    )
+}
+
+/// One voice in a frame, played by a PIANO ROLL.
+pub fn poly_demo() -> Project {
+    poly(0)
+}
+/// The same, played by its KEYBOARD.
+pub fn poly_keyboard() -> Project {
+    poly(5)
+}
+fn poly(source: usize) -> Project {
+    const REPLACE: crate::model::Mapping = crate::model::Mapping::Replace;
+    const fn into(from: usize, output: Output, to: usize, param: Param) -> Wire {
+        (from, output, to, Some(param), 1.0, REPLACE)
+    }
+    let mut p = assemble(
+        &[
+            (
+                "PIANO ROLL\n2 Hz\nLENGTH 16\nROOT 48\nNOTE 0 4 C4 0.7\nNOTE 0 4 E4 0.7\nNOTE 0 4 G4 0.7\nNOTE 4 4 A3 0.7\nNOTE 4 4 C4 0.7\nNOTE 4 4 E4 0.7\nNOTE 8 4 F3 0.7\nNOTE 8 4 A3 0.7\nNOTE 8 4 C4 0.7\nNOTE 12 4 G3 0.7\nNOTE 12 4 B3 0.7\nNOTE 12 4 D4 0.7",
+                0.0,
+                0.0,
+            ),
+            ("SAW\nAMP 0.12", 5.0, 0.0),
+            ("LPF\n500 Hz\nQ 2\nMODEL LADDER", 6.2, 0.0),
+            ("VCA\nGAIN 0", 7.4, 0.0),
+            (
+                "ADSR\nATTACK 20 ms\nDECAY 400 ms\nSUSTAIN 0.5\nRELEASE 400 ms",
+                5.0,
+                1.3,
+            ),
+            ("KEYBOARD", 0.0, 4.6),
+            ("OUT\nGAIN 0.7", 9.5, 0.0),
+            ("LFO\n0.2 Hz", 5.0, 4.0),
+        ],
+        &[
+            into(source, Output::Main, 1, Param::Frequency),
+            into(source, Output::Gate, 4, Param::Gate),
+            audio(1, 2),
+            control(4, 2, Param::Cutoff, 1500.0),
+            control(7, 2, Param::Cutoff, 200.0),
+            audio(2, 3),
+            into(4, Output::Main, 3, Param::Amplitude),
+            audio(3, 6),
+        ],
+    );
+    let frame = p.frame_around(&[2, 3, 4, 5].into(), "VOICE").unwrap();
+    p.element_mut(frame).unwrap().group.as_mut().unwrap().voices = 8;
+    finish(
+        p,
+        "Poly voice",
+        "One voice is wired; its frame plays up to eight. Connect the KEYBOARD instead and play chords.",
     )
 }
 

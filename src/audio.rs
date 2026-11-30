@@ -11,7 +11,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use crossbeam_queue::ArrayQueue;
 use std::f32::consts::{PI, TAU};
 use std::sync::{
-    atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering},
     Arc,
 };
 
@@ -19,6 +19,9 @@ pub const TRACE: usize = 256;
 pub struct Monitor {
     /// One atomic snapshot: MIDI note + 1 in low byte, velocity in next byte; zero releases.
     pub keyboard: AtomicU32,
+    /// All held keys, for poly voices, and how hard each was struck.
+    held: [AtomicU64; 2],
+    velocities: [AtomicU8; 128],
     pub media: Option<ArrayQueue<crate::live_media::Frame>>,
     pub samples: [AtomicU32; TRACE],
     pub cursor: AtomicUsize,
@@ -35,6 +38,8 @@ impl Default for Monitor {
     fn default() -> Self {
         Self {
             keyboard: AtomicU32::new(0),
+            held: Default::default(),
+            velocities: std::array::from_fn(|_| AtomicU8::new(0)),
             media: None,
             samples: std::array::from_fn(|_| AtomicU32::new(0)),
             cursor: AtomicUsize::new(0),
@@ -64,6 +69,28 @@ impl Monitor {
         self.keyboard.store(packed, Ordering::Relaxed);
     }
 
+    /// All notes held now; a single one is also played with `play_note`.
+    pub fn hold(&self, notes: impl Iterator<Item = (u8, f32)>) {
+        let mut held = [0u64; 2];
+        for (note, velocity) in notes {
+            let note = note.min(127);
+            held[note as usize / 64] |= 1 << (note % 64);
+            let velocity = (velocity.clamp(0.0, 1.0) * 255.0).round() as u8;
+            self.velocities[note as usize].store(velocity, Ordering::Relaxed);
+        }
+        for (shared, held) in self.held.iter().zip(held) {
+            shared.store(held, Ordering::Release);
+        }
+    }
+    fn keys(&self) -> [u64; 2] {
+        [
+            self.held[0].load(Ordering::Acquire),
+            self.held[1].load(Ordering::Acquire),
+        ]
+    }
+    fn velocity(&self, note: u8) -> f32 {
+        self.velocities[note as usize & 127].load(Ordering::Relaxed) as f32 / 255.0
+    }
     pub fn value(&self, port: Output) -> f32 {
         f32::from_bits(self.values[port as usize].load(Ordering::Relaxed))
     }
@@ -434,7 +461,7 @@ impl State {
                 Kind::Drive | Kind::Clip | Kind::Fold | Kind::Wrap | Kind::LineShape
             )
             .then(Default::default),
-            unit: crate::units::Unit::new(m.kind, rate, id as u32).map(Box::new),
+            unit: crate::units::Unit::new(m.kind, rate, crate::poly::seed(id)).map(Box::new),
             spectral: (m.kind == Kind::LineSpectrum).then(Default::default),
             phase: if matches!(m.kind, Kind::Random | Kind::Reduce) {
                 1.0
@@ -457,7 +484,10 @@ impl State {
                 _ => vec![],
             },
             cursor: 0,
-            noise: (id as u32).wrapping_mul(747796405).wrapping_add(1).max(1),
+            noise: crate::poly::seed(id)
+                .wrapping_mul(747796405)
+                .wrapping_add(1)
+                .max(1),
             envelope: 0.0,
             stage: 0,
             gate: false,
@@ -469,7 +499,7 @@ impl State {
             } else {
                 0.0
             },
-            sequence: crate::sequence::Sequencer::seeded(id as u32 + 1),
+            sequence: crate::sequence::Sequencer::seeded(crate::poly::seed(id).wrapping_add(1)),
             live: if crate::live_media::is_live(m.kind) {
                 crate::live_media::Frame::from_module(m)
                     .map(|f| Box::new(crate::live_media::Live::new(&f)))
@@ -492,6 +522,9 @@ struct Voice {
     monitor: Arc<Monitor>,
     monitor_tick: usize,
     table: Table,
+    copy: Option<usize>,
+    /// Where a Player's notes come from, and its copies.
+    notes: Option<(usize, std::ops::Range<usize>)>,
     /// Outputs with a cable, and their peaks since they were last published.
     peaks: Vec<(usize, f32)>,
 }
@@ -501,6 +534,10 @@ pub struct Engine {
     voices: Vec<Voice>,
     panners: Vec<bool>,
     order: Vec<usize>,
+    copies: Vec<crate::poly::CopyOf>,
+    /// Which nodes are piano rolls.
+    rolls: Vec<bool>,
+    playing_copies: Vec<crate::poly::Playing>,
     values: Vec<f32>,
     previous: Vec<f32>,
     auxiliary: Vec<[f32; OUTPUTS]>,
@@ -540,6 +577,11 @@ impl Engine {
                 }),
                 monitor_tick: 0,
                 table: Table::prepare(&n.module, rate),
+                copy: n.copy,
+                notes: n.notes.map(|(source, count)| {
+                    let first = graph.copies.iter().position(|c| c.player == i).unwrap_or(0);
+                    (source, first..first + count)
+                }),
                 peaks: {
                     let mut used: Vec<_> = graph
                         .edges
@@ -591,6 +633,13 @@ impl Engine {
                 .collect(),
             voices,
             order: graph.order.clone(),
+            copies: graph.copies.clone(),
+            rolls: graph
+                .nodes
+                .iter()
+                .map(|n| n.module.kind == Kind::PianoRoll)
+                .collect(),
+            playing_copies: vec![Default::default(); graph.copies.len()],
             values: vec![0.0; graph.nodes.len()],
             previous: vec![0.0; graph.nodes.len()],
             auxiliary: vec![[0.0; OUTPUTS]; graph.nodes.len()],
@@ -640,6 +689,16 @@ impl Engine {
                 self.auxiliary[i] = old.auxiliary[j];
             }
         }
+        for (copy, playing) in self.copies.iter().zip(&mut self.playing_copies) {
+            let player = self.voices[copy.player].id;
+            if let Some(j) = old
+                .copies
+                .iter()
+                .position(|c| c.index == copy.index && old.voices[c.player].id == player)
+            {
+                std::mem::swap(playing, &mut old.playing_copies[j]);
+            }
+        }
         self.metering = old.metering;
         self.watching = old.watching;
         self.gain = old.gain;
@@ -678,7 +737,7 @@ impl Engine {
             s.rejoin = false;
             s.delay.fill(0.0);
             s.cursor = 0;
-            s.noise = (voice.id as u32)
+            s.noise = crate::poly::seed(voice.id)
                 .wrapping_mul(747796405)
                 .wrapping_add(1)
                 .max(1);
@@ -706,22 +765,25 @@ impl Engine {
                 spectral.reset();
             }
             if let Some(unit) = &mut s.unit {
-                unit.reset(voice.id as u32);
+                unit.reset(crate::poly::seed(voice.id));
             }
             if let (Some(live), Some(seed)) = (&mut s.live, &self.seeds[i]) {
                 live.reset(seed);
             }
-            s.sequence = crate::sequence::Sequencer::seeded(voice.id as u32 + 1);
+            s.sequence =
+                crate::sequence::Sequencer::seeded(crate::poly::seed(voice.id).wrapping_add(1));
             s.media = crate::media::Playback::default();
             s.sampler = crate::sampler::Player::default();
             s.speech = crate::speech::Voice::default();
             voice.monitor_tick = 0;
             voice.monitor.keyboard.store(0, Ordering::Relaxed);
+            voice.monitor.hold(std::iter::empty());
             voice.monitor.cursor.store(0, Ordering::Relaxed);
             for sample in &voice.monitor.samples {
                 sample.store(0, Ordering::Relaxed);
             }
         }
+        self.playing_copies.fill(Default::default());
         self.values.fill(0.0);
         self.previous.fill(0.0);
         self.auxiliary.fill([0.0; OUTPUTS]);
@@ -751,6 +813,10 @@ impl Engine {
             .iter()
             .position(|v| v.id == id)
             .map(|i| self.auxiliary[i][output as usize])
+    }
+    /// How many copies of poly voices sound.
+    pub fn copies_awake(&self) -> usize {
+        self.playing_copies.iter().filter(|c| !c.asleep).count()
     }
     pub fn monitor(&self, id: Id) -> Option<Arc<Monitor>> {
         self.voices
@@ -792,13 +858,33 @@ impl Engine {
                 ) {
                     0.0
                 } else {
-                    edge.conversion.apply(raw) * edge.gain + edge.offset
+                    let value = edge.conversion.apply(raw) * edge.gain + edge.offset;
+                    match edge.copy {
+                        Some(copy) => value * self.playing_copies[copy].gain,
+                        None => value,
+                    }
                 }
             };
+            let copy = self.voices[i].copy;
+            if copy.is_some_and(|c| self.playing_copies[c].asleep) {
+                continue;
+            }
+            // What a Player hears: its source's outputs and the keys held there.
+            let mut heard_ports = [0.0; OUTPUTS];
+            let mut source = None;
+            if let Some((from, _)) = &self.voices[i].notes {
+                heard_ports = self.auxiliary[*from];
+                source = Some(self.voices[*from].monitor.clone());
+            }
             let v = &mut self.voices[i];
             let input: f32 = v.inputs.iter().map(&signal).sum();
             let s = &mut v.state;
             let k = self.smoothing;
+            if copy.is_some_and(|c| self.playing_copies[c].woken) {
+                for &param in v.target.kind.parameters() {
+                    *param.value_mut(&mut s.smooth) = param.value(&v.target);
+                }
+            }
             macro_rules! smooth { ($($p:ident),*) => { $(s.smooth.$p += k * (v.target.$p - s.smooth.$p);)* }; }
             smooth!(
                 frame_rate,
@@ -1158,6 +1244,28 @@ impl Engine {
                     let x = s.join.process(x, s.rejoin, self.rate);
                     s.rejoin = false;
                     x * m.amplitude
+                }
+                Kind::Voices => {
+                    if let (
+                        Some(crate::units::Unit::Voices(player)),
+                        Some((from, range)),
+                        Some(source),
+                    ) = (s.unit.as_deref_mut(), &v.notes, &source)
+                    {
+                        let heard = crate::poly::Heard {
+                            keys: if playing { source.keys() } else { [0; 2] },
+                            velocity: &|note| source.velocity(note),
+                            ports: &heard_ports,
+                            roll: self.rolls[*from],
+                        };
+                        player.process(
+                            &heard,
+                            &mut self.playing_copies[range.clone()],
+                            self.rate,
+                            &mut ports,
+                        );
+                    }
+                    0.0
                 }
                 Kind::LinePartials => {
                     let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
@@ -1553,6 +1661,21 @@ impl Engine {
                     .cost
                     .store((cost + 0.01 * (took - cost)).to_bits(), Ordering::Relaxed);
                 *mark = now;
+            }
+        }
+        for (copy, playing) in self.copies.iter().zip(&mut self.playing_copies) {
+            if playing.asleep {
+                continue;
+            }
+            let level = copy.outs.iter().fold(0.0f32, |level, (node, port)| {
+                level.max(self.auxiliary[*node][*port as usize].abs())
+            });
+            if playing.rest(level, copy.hold, self.rate) {
+                for &node in &copy.nodes {
+                    self.voices[node].monitor.cost.store(0, Ordering::Relaxed);
+                    self.values[node] = 0.0;
+                    self.auxiliary[node] = [0.0; OUTPUTS];
+                }
             }
         }
         self.gain += self.smoothing * ((if playing { 1.0 } else { 0.0 }) - self.gain);
@@ -2863,6 +2986,7 @@ mod tests {
             mapping: crate::model::Mapping::Linear,
             feedback: true,
             gain: 0.9,
+            copy: None,
         });
         let mut wet = Engine::new(&graph, 48000.0);
         for _ in 0..24000 {

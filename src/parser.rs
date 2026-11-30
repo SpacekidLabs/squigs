@@ -91,6 +91,8 @@ pub enum Kind {
     LineShape,
     LineSpectrum,
     LinePartials,
+    /// Hands notes to the copies of a poly voice; never a box.
+    Voices,
 }
 
 impl Kind {
@@ -185,6 +187,7 @@ impl Kind {
             Self::LineFilter => "Drawn filter",
             Self::LineShape => "Drawn distortion",
             Self::LinePartials => "Drawn partials",
+            Self::Voices => "Voices",
             Self::LineSpectrum => "Drawn spectrum",
         }
     }

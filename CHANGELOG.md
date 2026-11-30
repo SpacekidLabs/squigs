@@ -26,3 +26,4 @@
 - **Physical models:** STRUCK, PLUCKED, BOWED and BLOWN, and a board with all four.
 - **Frames:** draw one around boxes (F, or Cmd/Ctrl+G) to handle them as one; C closes it into a box with ports.
 - **Your own modules:** save a frame by name; writing the name in any box brings in a copy.
+- **Poly voices:** set a frame's Voices and a KEYBOARD or PIANO ROLL plays it as up to eight copies. MIDI and computer keys now pass all held notes.
