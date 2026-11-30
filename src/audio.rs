@@ -1,6 +1,7 @@
 //! The audio thread owns DSP state. Graphs are built on the UI thread, delivered
 //! through bounded queues, and retired back to the UI thread for destruction.
 use crate::{
+    drawn::{self, Table},
     graph::Graph,
     model::Id,
     parser::{Kind, Module, Output, Param, OUTPUTS},
@@ -454,6 +455,7 @@ struct Voice {
     mods: Vec<crate::graph::Edge>,
     monitor: Arc<Monitor>,
     monitor_tick: usize,
+    table: Table,
 }
 pub struct Engine {
     frames: Vec<Option<Box<crate::live_media::Frame>>>,
@@ -497,6 +499,7 @@ impl Engine {
                     ..Monitor::default()
                 }),
                 monitor_tick: 0,
+                table: Table::prepare(&n.module),
                 target: n.module.clone(),
                 state: State::new(&n.module, rate, n.id),
                 inputs: graph
@@ -821,7 +824,7 @@ impl Engine {
             m.attack = m.attack.max(1.0 / self.rate);
             m.decay = m.decay.max(1.0 / self.rate);
             m.release = m.release.max(1.0 / self.rate);
-            m.time = m.time.clamp(1.0 / self.rate, 2.0);
+            m.time = m.time.clamp(1.0 / self.rate, m.longest_time());
             let patched_gate = v
                 .mods
                 .iter()
@@ -1033,6 +1036,46 @@ impl Engine {
                     s.phase = (p + dt).rem_euclid(1.0);
                     x * m.amplitude
                 }
+                Kind::LineWave => {
+                    let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
+                    let value = match &v.table {
+                        Table::Time(cycle) => drawn::read(cycle, s.phase),
+                        _ => 0.0,
+                    };
+                    s.phase = (s.phase + dt).rem_euclid(1.0);
+                    value * m.amplitude
+                }
+                Kind::LineMotion => {
+                    let triggered = v.mods.iter().any(|e| e.parameter == Some(Param::Trigger));
+                    let high = m.trigger >= 0.5;
+                    if triggered && high && !s.gate {
+                        s.phase = 0.0;
+                        s.stage = 1;
+                    } else if !triggered && s.stage == 0 && playing {
+                        s.stage = 1;
+                    }
+                    s.gate = high;
+                    if let Table::Time(shape) = &v.table {
+                        if s.stage != 0 {
+                            s.held = drawn::read(shape, s.phase);
+                        }
+                    }
+                    ports[Output::Phase as usize] = s.phase;
+                    if s.stage == 1 && playing {
+                        s.phase += 1.0 / (m.time * self.rate);
+                        if s.phase >= 1.0 {
+                            ports[Output::End as usize] = 1.0;
+                            if m.looping >= 0.5 {
+                                s.phase -= 1.0;
+                            } else {
+                                s.phase = 1.0;
+                                s.stage = 2;
+                            }
+                        }
+                    }
+                    s.held * m.amplitude
+                }
+                Kind::LineFilter | Kind::LineShape | Kind::LineSpectrum => input * m.amplitude,
                 Kind::Noise => {
                     s.noise ^= s.noise << 13;
                     s.noise ^= s.noise >> 17;

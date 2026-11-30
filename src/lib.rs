@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod catalog;
+pub mod drawn;
 pub mod graph;
 pub mod limiter;
 pub mod lines;

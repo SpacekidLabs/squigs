@@ -11,3 +11,4 @@
 - **DRIVE, CLIP, FOLD and WRAP alias far less.** They run at four times the sample rate. Measured on 1.3 and 5 kHz sines, aliasing falls from −38…+6 dB to −93…−34 dB relative to the harmonics. Each box costs about 0.35% of a core more at 48 kHz. Feedback through them is still one sample, but low frequencies arrive 3.7 samples later than before, so tight loops tune slightly lower.
 - Fixed a crash in CHORUS, FLANGER and STEPS when a position rounded up to the end.
 - **A straight line is a fader** while it is connected.
+- **Freehand lines become sound when connected.** The cables decide what a line is, the canvas shows it, and the inspector can override it.

@@ -238,6 +238,20 @@ pub fn interpret_new_connection(project: &mut Project, wire: Id) {
         media::{Conversion, DataType},
         parser::{Kind, Output},
     };
+    if let Some(param) = crate::lines::landing(project, wire) {
+        if let Some(e) = project.element_mut(wire) {
+            e.amount = 1.0;
+            e.offset = 0.0;
+            e.mapping = if param == Param::Frequency {
+                Mapping::Replace
+            } else {
+                Mapping::Linear
+            };
+            if let Drawing::Arrow { to, .. } = &mut e.drawing {
+                to.parameter = Some(param);
+            }
+        }
+    }
     project.update_lines();
     let Some(e) = project.element(wire) else {
         return;

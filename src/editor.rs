@@ -2266,6 +2266,12 @@ impl Editor {
             }
             Drawing::Freehand { points } => {
                 if points.len() > 1 {
+                    if node.is_some() {
+                        p.add(egui::Shape::line(
+                            points.iter().map(|p| self.screen(*p)).collect(),
+                            Stroke::new(9.0, color(MINT).gamma_multiply(0.16)),
+                        ));
+                    }
                     p.add(egui::Shape::line(
                         points.iter().map(|p| self.screen(*p)).collect(),
                         Stroke::new(
@@ -2273,6 +2279,7 @@ impl Editor {
                             if selected { ACCENT } else { ink },
                         ),
                     ));
+                    self.paint_line_module(p, e, node);
                 }
             }
         }
@@ -2292,7 +2299,17 @@ impl Editor {
         self.paint_parameter_notes(p, e, r, "");
         for &output in node.module.outputs() {
             if let Some(at) = self.project.output_position(e.id, output) {
-                p.circle_filled(self.screen(at), 4.0 * self.zoom.sqrt(), color(INK));
+                let at = self.screen(at);
+                p.circle_filled(at, 4.0 * self.zoom.sqrt(), color(INK));
+                if node.module.outputs().len() > 1 {
+                    p.text(
+                        at + Vec2::new(8.0, 0.0) * self.zoom,
+                        Align2::LEFT_CENTER,
+                        node.module.kind.output_label(output),
+                        FontId::proportional(11.0 * self.zoom),
+                        color(MINT),
+                    );
+                }
             }
         }
         if node.module.kind.has_input() {
@@ -4493,6 +4510,19 @@ impl Editor {
                 if self.parameter_focus.is_none() {
                     if rectangle { ui.checkbox(&mut e.compact, "Compact module label"); }
                     if matches!(e.drawing, Drawing::Text { .. }) { ui.add(egui::Slider::new(&mut e.font_size, 12.0..=72.0).text("Text size")); }
+                }
+                if matches!(e.drawing, Drawing::Freehand { .. }) {
+                    if let Some(drawn) = e.line.as_mut().filter(|_| line_module.is_some()) {
+                        let automatic = "Automatic, from its cables";
+                        egui::ComboBox::from_id_salt("line-role")
+                            .selected_text(drawn.chosen.map(|r| r.label()).unwrap_or(automatic))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut drawn.chosen, None, automatic);
+                                for role in squigs::lines::Role::CHOICES {
+                                    ui.selectable_value(&mut drawn.chosen, Some(role), role.label());
+                                }
+                            });
+                    }
                 }
                 if line && line_module.is_none() {
                     ui.label("A drawn line. Draw a cable from it to a module and it starts to sound.");
@@ -6905,6 +6935,51 @@ mod tests {
         assert!(e.selection.contains(&4));
         assert!(!e.focus_text);
     }
+    #[test]
+    fn cables_activate_a_scribble_and_undo_brings_the_drawing_back() {
+        let mut e = editor();
+        let points = (0..60).map(|i| [100.0 + i as f32 * 3.0, 300.0 - (i % 20) as f32]);
+        e.project.add(
+            Drawing::Freehand {
+                points: points.collect(),
+            },
+            INK,
+        );
+        e.project.add(
+            Drawing::Rectangle {
+                position: [500.0, 260.0],
+                size: [150.0, 80.0],
+                text: "OUT".into(),
+            },
+            INK,
+        );
+        e.sync_graph();
+        let original = e.project.clone();
+        e.tool = Tool::Arrow;
+        let (a, b) = (e.screen([160.0, 300.0]), e.screen([575.0, 300.0]));
+        drag(&mut e, a, b);
+        e.sync_graph();
+        assert_eq!(
+            e.project.element(1).unwrap().role(),
+            squigs::lines::Role::Wave
+        );
+        assert!(e.graph.nodes.iter().any(|n| n.id == 1));
+        // Its output dot starts another cable, and its parameters can be reached.
+        let dot = e.project.output_position(1, Output::Main).unwrap();
+        assert_eq!(e.output_hit(e.screen(dot)), Some((1, Output::Main)));
+        assert!(e.chip_rect(1, Param::Frequency).is_some());
+        e.undo();
+        e.sync_graph();
+        assert_eq!(e.project.elements, original.elements);
+        assert!(e.graph.nodes.iter().all(|n| n.id != 1));
+        e.redo();
+        e.sync_graph();
+        assert_eq!(
+            e.project.element(1).unwrap().role(),
+            squigs::lines::Role::Wave
+        );
+    }
+
     #[test]
     fn a_cable_turns_a_line_into_a_fader_that_can_be_dragged_and_undone() {
         let mut e = editor();

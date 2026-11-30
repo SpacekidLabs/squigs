@@ -70,6 +70,11 @@ pub enum Kind {
     Minimum,
     Maximum,
     Wrap,
+    LineWave,
+    LineMotion,
+    LineFilter,
+    LineShape,
+    LineSpectrum,
 }
 
 impl Kind {
@@ -144,6 +149,11 @@ impl Kind {
             Self::Minimum => "Minimum of two signals",
             Self::Maximum => "Maximum of two signals",
             Self::Wrap => "Wave wrapper",
+            Self::LineWave => "Drawn waveform",
+            Self::LineMotion => "Drawn envelope or motion",
+            Self::LineFilter => "Drawn filter",
+            Self::LineShape => "Drawn distortion",
+            Self::LineSpectrum => "Drawn spectrum",
         }
     }
     pub fn outputs(self) -> &'static [Output] {
@@ -192,7 +202,7 @@ impl Kind {
             Self::Clock | Self::Divider | Self::Multiplier | Self::Swing => {
                 &[Output::Main, Output::Trigger, Output::Phase]
             }
-            Self::Curve => &[Output::Main, Output::Phase, Output::End],
+            Self::Curve | Self::LineMotion => &[Output::Main, Output::Phase, Output::End],
             _ => &[Output::Main],
         }
     }
@@ -278,6 +288,8 @@ impl Kind {
                 | Self::Curve
                 | Self::Keyboard
                 | Self::PianoRoll
+                | Self::LineWave
+                | Self::LineMotion
         )
     }
     pub fn parameters(self) -> &'static [Param] {
@@ -337,7 +349,10 @@ impl Kind {
                 Amplitude,
             ],
             Self::Convert => &[Select, Amplitude],
-            Self::Osc | Self::Lfo | Self::Ring => &[Frequency, Amplitude],
+            Self::Osc | Self::Lfo | Self::Ring | Self::LineWave => &[Frequency, Amplitude],
+            Self::LineMotion => &[Trigger, Time, Loop, Amplitude],
+            Self::LineFilter | Self::LineSpectrum => &[Mix, Amplitude],
+            Self::LineShape => &[Drive, Amplitude],
             Self::Clock => &[Frequency, Reset, Width, Amplitude],
             Self::Steps => &[
                 Frequency, ClockInput, Reset, Position, Direction, Length, Width,
@@ -940,6 +955,7 @@ impl Param {
             Self::Threshold => 0.0001..=10.0,
             Self::Time if kind == Kind::Flanger => 0.0001..=0.02,
             Self::Time if kind == Kind::Chorus => 0.005..=0.05,
+            Self::Time if kind == Kind::LineMotion => 0.005..=30.0,
             Self::Time => 0.000021..=2.0,
             Self::Release if kind == Kind::Reverb => 0.05..=10.0,
             Self::Decay if kind == Kind::Modal => 0.02..=10.0,
@@ -1163,6 +1179,7 @@ pub struct Module {
     pub roll: std::sync::Arc<crate::instruments::Roll>,
     pub step_rows: std::sync::Arc<Vec<[bool; 32]>>,
     pub pattern: std::sync::Arc<crate::sequence::Pattern>,
+    pub drawn: Option<std::sync::Arc<crate::drawn::Stroke>>,
     pub data: Option<std::sync::Arc<crate::media::Prepared>>,
     pub speech: std::sync::Arc<str>,
     pub speech_pcm: Option<std::sync::Arc<crate::media::Prepared>>,
@@ -1175,6 +1192,15 @@ impl Module {
             32.0
         } else {
             (height - 104.0 - self.step_rows.len() as f32 * 40.0).max(32.0)
+        }
+    }
+
+    /// Delay memory is two seconds; a drawn motion can be longer.
+    pub fn longest_time(&self) -> f32 {
+        if self.kind == Kind::LineMotion {
+            30.0
+        } else {
+            2.0
         }
     }
 
@@ -1208,7 +1234,7 @@ impl Module {
                 Kind::Reduce => 4000.0,
                 _ => 220.0,
             },
-            amplitude: if kind == Kind::Osc || kind == Kind::Noise {
+            amplitude: if matches!(kind, Kind::Osc | Kind::Noise | Kind::LineWave) {
                 0.3
             } else {
                 1.0
@@ -1225,6 +1251,7 @@ impl Module {
                 Kind::Flanger => 0.003,
                 Kind::Chorus => 0.02,
                 Kind::Comb => 0.01,
+                Kind::LineMotion => 1.0,
                 _ => 0.3,
             },
             feedback: if matches!(kind, Kind::Picture | Kind::TextFx) {
@@ -1237,7 +1264,7 @@ impl Module {
                 0.3
             },
             mix: match kind {
-                Kind::Comb | Kind::Modal => 1.0,
+                Kind::Comb | Kind::Modal | Kind::LineFilter | Kind::LineSpectrum => 1.0,
                 Kind::Crossfade | Kind::Tremolo | Kind::Phaser | Kind::Flanger | Kind::Chorus => {
                     0.5
                 }
@@ -1253,7 +1280,7 @@ impl Module {
             } else {
                 0.4
             },
-            drive: 3.0,
+            drive: if kind == Kind::LineShape { 1.0 } else { 3.0 },
             threshold: if kind == Kind::NoiseGate { 0.02 } else { 0.5 },
             bits: 6.0,
             value: if kind == Kind::Offset { 0.0 } else { 0.5 },
@@ -1290,7 +1317,11 @@ impl Module {
             formant: 1.0,
             phoneme: 0.0,
             y: 0.5,
-            looping: if kind == Kind::Sampler { 0.0 } else { 1.0 },
+            looping: if matches!(kind, Kind::Sampler | Kind::LineMotion) {
+                0.0
+            } else {
+                1.0
+            },
             note: 60.0,
             velocity: 1.0,
             pan: 0.0,
@@ -1316,6 +1347,7 @@ impl Module {
             material: 0.0,
             modes: crate::resonator::default_modes(),
             data: None,
+            drawn: None,
             speech: "".into(),
             speech_pcm: None,
             roll: std::sync::Arc::new(crate::instruments::Roll::default()),
@@ -1399,6 +1431,12 @@ pub fn parse(text: &str) -> Option<Module> {
         "DCBLOCK" | "DC BLOCK" | "DC BLOCKER" => Kind::DcBlock,
         "MIN" | "MINIMUM" => Kind::Minimum,
         "MAX" | "MAXIMUM" => Kind::Maximum,
+        // Settings of drawn lines; a box with this name has no drawing and stays silent.
+        "LINE WAVE" => Kind::LineWave,
+        "LINE MOTION" => Kind::LineMotion,
+        "LINE FILTER" => Kind::LineFilter,
+        "LINE SHAPE" => Kind::LineShape,
+        "LINE SPECTRUM" => Kind::LineSpectrum,
         "WRAP" | "WAVEWRAP" | "WAVE WRAPPER" => Kind::Wrap,
         _ => return None,
     };
@@ -1543,7 +1581,7 @@ pub fn parse(text: &str) -> Option<Module> {
             "BITS" => m.bits = v.clamp(1.0, 24.0),
             "VALUE" | "OFFSET" => m.value = v,
             "RATE" => m.frequency = v.clamp(-20000.0, 20000.0),
-            "TIME" => m.time = v.clamp(0.000021, 2.0),
+            "TIME" => m.time = v.clamp(0.000021, m.longest_time()),
             "FEEDBACK" | "FB" => m.feedback = v,
             "GATE" => m.gate = v,
             "CLOCK" => m.clock = v,

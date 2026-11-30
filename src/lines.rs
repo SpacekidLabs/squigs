@@ -2,7 +2,7 @@
 //! module; what it becomes is stored with it, so a saved sketch needs no rules to play.
 use crate::{
     model::{Drawing, Element, Id, Point, Project},
-    parser::Param,
+    parser::{Kind, Output, Param},
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +12,14 @@ pub enum Role {
     Decoration,
     /// A straight line: a dot on it sets a value.
     Fader,
+    /// Only outputs: one cycle of a waveform.
+    Wave,
+    /// A cable into Trigger: one pass from left to right.
+    Motion,
+    /// Sound in and out: what happens to it. A filter unless chosen otherwise.
+    Filter,
+    Distortion,
+    Spectrum,
 }
 impl Role {
     /// The module name its settings start with.
@@ -19,6 +27,11 @@ impl Role {
         match self {
             Self::Decoration => "",
             Self::Fader => "FADER",
+            Self::Wave => "LINE WAVE",
+            Self::Motion => "LINE MOTION",
+            Self::Filter => "LINE FILTER",
+            Self::Distortion => "LINE SHAPE",
+            Self::Spectrum => "LINE SPECTRUM",
         }
     }
     /// What the canvas calls it.
@@ -26,11 +39,28 @@ impl Role {
         match self {
             Self::Decoration => "decoration",
             Self::Fader => "fader",
+            Self::Wave => "waveform",
+            Self::Motion => "motion",
+            Self::Filter => "filter",
+            Self::Distortion => "distortion",
+            Self::Spectrum => "spectrum",
         }
     }
     fn exposed(self) -> Vec<Param> {
-        vec![]
+        match self {
+            Self::Wave => vec![Param::Frequency],
+            Self::Motion => vec![Param::Trigger, Param::Time],
+            _ => vec![],
+        }
     }
+    /// What a freehand line can be told to be.
+    pub const CHOICES: [Self; 5] = [
+        Self::Wave,
+        Self::Motion,
+        Self::Filter,
+        Self::Distortion,
+        Self::Spectrum,
+    ];
 }
 
 /// What a line is while connected, and its settings.
@@ -38,6 +68,9 @@ impl Role {
 pub struct Line {
     #[serde(default)]
     pub role: Role,
+    /// Overrides what the connections would make of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen: Option<Role>,
     /// Module name and parameter lines, as in a box.
     #[serde(default)]
     pub text: String,
@@ -118,27 +151,94 @@ impl Project {
         }
     }
     fn wanted_role(&self, line: &Element) -> Role {
-        let connected = self.elements.iter().any(|e| {
+        // Where each cable from or to something that can carry a signal lands.
+        let mut outgoing = false;
+        let mut incoming = vec![];
+        for e in &self.elements {
             let Drawing::Arrow { from, to } = &e.drawing else {
-                return false;
+                continue;
             };
-            let other = match (from.attached, to.attached) {
-                (Some(a), Some(b)) if a == line.id && b != line.id => Some((b, false)),
-                (Some(a), Some(b)) if b == line.id && a != line.id => Some((a, true)),
-                _ => None,
+            let (Some(a), Some(b)) = (from.attached, to.attached) else {
+                continue;
             };
-            other.is_some_and(|(id, incoming)| {
-                self.element(id).is_some_and(|e| match &e.drawing {
-                    Drawing::Rectangle { .. } => e.module().is_some(),
-                    Drawing::Text { .. } => incoming,
-                    _ => e.is_line(),
-                })
-            })
-        });
-        match (&line.drawing, connected) {
-            (Drawing::Line { .. }, true) => Role::Fader,
-            _ => Role::Decoration,
+            if a == b || (a != line.id && b != line.id) {
+                continue;
+            }
+            let other = if a == line.id { b } else { a };
+            let carries = self.element(other).is_some_and(|e| match &e.drawing {
+                Drawing::Rectangle { .. } => e.module().is_some(),
+                Drawing::Text { .. } => a == other,
+                _ => e.is_line(),
+            });
+            if !carries {
+                continue;
+            }
+            if a == line.id {
+                outgoing = true;
+            } else {
+                incoming.push(to.parameter);
+            }
         }
+        if !outgoing && incoming.is_empty() {
+            return Role::Decoration;
+        }
+        if matches!(line.drawing, Drawing::Line { .. }) {
+            return Role::Fader;
+        }
+        if let Some(role) = line.line.as_ref().and_then(|l| l.chosen) {
+            return role;
+        }
+        if incoming.contains(&Some(Param::Trigger)) {
+            Role::Motion
+        } else if incoming.contains(&None) {
+            Role::Filter
+        } else {
+            Role::Wave
+        }
+    }
+}
+
+/// Where a new cable to the middle of a freehand line lands: pitches go to Frequency,
+/// gates and triggers to Trigger, everything else is sound to be shaped.
+pub fn landing(project: &Project, wire: Id) -> Option<Param> {
+    let Drawing::Arrow { from, to } = &project.element(wire)?.drawing else {
+        return None;
+    };
+    let target = project.element(to.attached?)?;
+    if to.parameter.is_some() || !matches!(target.drawing, Drawing::Freehand { .. }) {
+        return None;
+    }
+    let source = project.element(from.attached?)?.module()?;
+    let notes = source.pattern.mode != crate::sequence::ValueMode::Raw;
+    let main = from.output == Output::Main;
+    let voice = from.output.voice().map(|(_, port)| port);
+    let pitch = match source.kind {
+        Kind::Keyboard | Kind::PianoRoll => main || voice == Some(0),
+        Kind::Transpose => main,
+        Kind::Steps => main && notes && !source.pattern.gate_grid,
+        Kind::Curve | Kind::Quantizer => main && notes,
+        _ => false,
+    };
+    let event = match source.kind {
+        Kind::Clock
+        | Kind::Divider
+        | Kind::Multiplier
+        | Kind::Swing
+        | Kind::GateLength
+        | Kind::Compare => from.output != Output::Phase,
+        Kind::Steps if main => source.pattern.gate_grid,
+        Kind::Steps if from.output as usize >= Output::Row2 as usize => true,
+        _ => {
+            matches!(from.output, Output::Gate | Output::Trigger | Output::End)
+                || matches!(voice, Some(1 | 2))
+        }
+    };
+    if pitch {
+        Some(Param::Frequency)
+    } else if event {
+        Some(Param::Trigger)
+    } else {
+        None
     }
 }
 
@@ -154,12 +254,17 @@ impl Element {
         }
         if role == Role::Decoration {
             // Settings stay for the next time; without any, no trace is left.
-            if !line.text.contains('\n') {
+            if !line.text.contains('\n') && line.chosen.is_none() {
                 self.line = None;
                 self.exposed = None;
             }
-        } else if self.exposed.is_none() {
-            self.exposed = Some(role.exposed());
+        } else {
+            let shown = self.exposed.get_or_insert_with(Vec::new);
+            for param in role.exposed() {
+                if !shown.contains(&param) {
+                    shown.push(param);
+                }
+            }
         }
     }
 }
@@ -170,8 +275,7 @@ mod tests {
     use crate::{
         audio::Engine,
         graph::Graph,
-        model::{Endpoint, INK},
-        parser::Output,
+        model::{Endpoint, Mapping, INK},
         project,
     };
 
@@ -277,5 +381,88 @@ mod tests {
             last = value;
         }
         assert!(last > 0.99);
+    }
+
+    fn scribble(p: &mut Project) -> Id {
+        let points = (0..=100)
+            .map(|i| {
+                let x = i as f32 / 100.0;
+                [x * 300.0, (x * std::f32::consts::TAU).sin() * -60.0]
+            })
+            .collect();
+        p.add(Drawing::Freehand { points }, INK)
+    }
+
+    #[test]
+    fn connections_decide_what_a_freehand_line_is() {
+        let mut p = Project::empty();
+        let line = scribble(&mut p);
+        let original = p.clone();
+        p.update_lines();
+        assert_eq!(p, original);
+        let role = |p: &Project| p.element(line).unwrap().role();
+        let out = boxed(&mut p, "OUT");
+        let noise = boxed(&mut p, "NOISE");
+        let clock = boxed(&mut p, "CLOCK\n4 Hz");
+        let keys = boxed(&mut p, "KEYBOARD");
+        let start = p.clone();
+
+        // Only an output: a waveform; a pitch doesn't change that.
+        cable(&mut p, line, out, None);
+        assert_eq!(role(&p), Role::Wave);
+        let pitch = cable(&mut p, keys, line, None);
+        let Drawing::Arrow { to, .. } = &p.element(pitch).unwrap().drawing else {
+            unreachable!()
+        };
+        assert_eq!(to.parameter, Some(Param::Frequency));
+        assert_eq!(p.element(pitch).unwrap().mapping, Mapping::Replace);
+        assert_eq!(role(&p), Role::Wave);
+        assert!(Graph::from_project(&p).warnings.is_empty());
+
+        // A clock lands on Trigger: motion.
+        p = start.clone();
+        cable(&mut p, line, out, None);
+        let clocked = cable(&mut p, clock, line, None);
+        assert_eq!(role(&p), Role::Motion);
+        assert!(Graph::from_project(&p).warnings.is_empty());
+        p.elements.retain(|e| e.id != clocked);
+        p.update_lines();
+        assert_eq!(role(&p), Role::Wave);
+
+        // Sound in and out: a response, whichever cable came first.
+        p = start.clone();
+        cable(&mut p, noise, line, None);
+        cable(&mut p, line, out, None);
+        assert_eq!(role(&p), Role::Filter);
+        assert!(Graph::from_project(&p).warnings.is_empty());
+        let text = serde_json::to_string(&p).unwrap();
+        assert_eq!(project::decode(&text).unwrap(), p);
+
+        // The choice overrides the rules and survives disconnecting.
+        p.element_mut(line).unwrap().line.as_mut().unwrap().chosen = Some(Role::Distortion);
+        p.update_lines();
+        assert_eq!(role(&p), Role::Distortion);
+        p.elements
+            .retain(|e| !matches!(e.drawing, Drawing::Arrow { .. }));
+        p.update_lines();
+        assert_eq!(role(&p), Role::Decoration);
+        assert!(Graph::from_project(&p).nodes.iter().all(|n| n.id != line));
+        cable(&mut p, line, out, None);
+        assert_eq!(role(&p), Role::Distortion);
+    }
+
+    #[test]
+    fn lines_can_feed_lines_and_leave_old_versions_of_the_sketch_alone() {
+        let mut p = Project::empty();
+        let wave = scribble(&mut p);
+        let response = scribble(&mut p);
+        let out = boxed(&mut p, "OUT");
+        cable(&mut p, wave, response, None);
+        cable(&mut p, response, out, None);
+        assert_eq!(p.element(wave).unwrap().role(), Role::Wave);
+        assert_eq!(p.element(response).unwrap().role(), Role::Filter);
+        let mut engine = Engine::new(&Graph::from_project(&p), 48_000.0);
+        let peak = (0..4800).fold(0.0f32, |peak, _| peak.max(engine.sample(true, false).abs()));
+        assert!(peak > 0.1, "{peak}");
     }
 }

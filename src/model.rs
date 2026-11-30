@@ -116,6 +116,12 @@ impl Element {
                     .as_ref()
                     .filter(|l| self.is_line() && l.role != crate::lines::Role::Decoration)
                     .and_then(|l| parser::parse(&l.text))
+                    .map(|mut m| {
+                        if let Drawing::Freehand { points } = &self.drawing {
+                            m.drawn = crate::drawn::Stroke::new(points).map(Into::into);
+                        }
+                        m
+                    });
             }
         };
         let mut module = parser::parse(text).or_else(|| {
