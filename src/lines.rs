@@ -465,4 +465,65 @@ mod tests {
         let peak = (0..4800).fold(0.0f32, |peak, _| peak.max(engine.sample(true, false).abs()));
         assert!(peak > 0.1, "{peak}");
     }
+
+    /// Plays a connected drawing on its own and returns its samples.
+    fn play(points: Vec<Point>, hz: f32, samples: usize) -> Vec<f32> {
+        let mut p = Project::empty();
+        let line = p.add(Drawing::Freehand { points }, INK);
+        let out = boxed(&mut p, "OUT");
+        cable(&mut p, line, out, None);
+        let text = p.element_mut(line).unwrap().text_mut().unwrap();
+        Param::Frequency.write(text, hz);
+        Param::Amplitude.write(text, 1.0);
+        let mut engine = Engine::new(&Graph::from_project(&p), 48_000.0);
+        (0..samples)
+            .map(|_| {
+                engine.sample(true, false);
+                engine.value(line).unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_drawn_cycle_plays_its_shape_in_tune_without_a_seam() {
+        // A lopsided hump, ends at different heights.
+        let points: Vec<Point> = (0..=200)
+            .map(|i| {
+                let x = i as f32 / 200.0;
+                [x * 300.0, -100.0 * (x * 3.0).sin() - 40.0 * x]
+            })
+            .collect();
+        let out = play(points.clone(), 100.0, 48_000);
+        // Shape: correlate one cycle with the drawing.
+        let drawn = crate::drawn::Stroke::new(&points).unwrap().over_time(480);
+        let cycle = &out[48_000 - 480..];
+        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+        let (a, b) = (mean(&drawn), mean(cycle));
+        let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+        for (x, y) in drawn.iter().zip(cycle) {
+            ab += (x - a) * (y - b);
+            aa += (x - a) * (x - a);
+            bb += (y - b) * (y - b);
+        }
+        let likeness = ab / (aa * bb).sqrt();
+        assert!(likeness > 0.98, "{likeness}");
+        // In tune: a second later the cycle is still in the same place. The steep seam
+        // magnifies rounding: 0.06 there is less than a thousandth of a cycle.
+        for i in 0..480 {
+            assert!((out[i] - out[47_520 + i]).abs() < 0.06, "{i}");
+        }
+        // No click: the seam is no steeper than a drawn edge of 3% of the cycle.
+        let step = out
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(step < 0.25, "{step}");
+
+        // High notes: a saw-like drawing has no audible aliasing.
+        let saw = vec![[0.0, 100.0], [300.0, 0.0]];
+        let bin = 1501;
+        let out = play(saw, bin as f32 * 48_000.0 / 16_384.0, 48_000 + 16_384);
+        let level = crate::wavetable::tests::unwanted(&out[48_000..], bin);
+        assert!(level < -45.0, "{level} dB");
+    }
 }

@@ -12,3 +12,4 @@
 - Fixed a crash in CHORUS, FLANGER and STEPS when a position rounded up to the end.
 - **A straight line is a fader** while it is connected.
 - **Freehand lines become sound when connected.** The cables decide what a line is, the canvas shows it, and the inspector can override it.
+- **Drawn waveforms** play in tune and band-limited.

@@ -1039,7 +1039,7 @@ impl Engine {
                 Kind::LineWave => {
                     let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
                     let value = match &v.table {
-                        Table::Time(cycle) => drawn::read(cycle, s.phase),
+                        Table::Cycle(cycle) => cycle.read(s.phase, dt),
                         _ => 0.0,
                     };
                     s.phase = (s.phase + dt).rem_euclid(1.0);

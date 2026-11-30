@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod catalog;
 pub mod drawn;
+pub mod fft;
 pub mod graph;
 pub mod limiter;
 pub mod lines;
@@ -14,6 +15,7 @@ pub mod sequence;
 
 pub mod media;
 pub mod speech;
+pub mod wavetable;
 
 pub mod instruments;
 

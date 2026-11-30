@@ -1894,6 +1894,8 @@ impl Editor {
                                     Drawing::Rectangle { .. }
                                         | Drawing::Text { .. }
                                         | Drawing::Arrow { .. }
+                                        | Drawing::Line { .. }
+                                        | Drawing::Freehand { .. }
                                 )
                             ) {
                                 self.edit_label(id);

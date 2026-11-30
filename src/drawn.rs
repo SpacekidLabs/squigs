@@ -2,6 +2,7 @@
 use crate::{
     model::Point,
     parser::{Kind, Module},
+    wavetable::{self, Cycle},
 };
 
 /// A stroke scaled to its own bounding box: x from 0 left to 1 right, y from 0 at the
@@ -120,13 +121,25 @@ fn sample(timed: &[(f32, f32)], count: usize, total: f32) -> Vec<f32> {
         .collect()
 }
 
+/// Where the ends of a cycle don't meet, its last part leads back to the start.
+fn close(cycle: &mut [f32]) {
+    let part = cycle.len() / 32;
+    let from = cycle.len() - part;
+    let gap = cycle[0] - cycle[cycle.len() - 1];
+    for (i, v) in cycle[from..].iter_mut().enumerate() {
+        let t = (i + 1) as f32 / part as f32;
+        *v += gap * t * t * (3.0 - 2.0 * t);
+    }
+}
+
 pub const TIME_POINTS: usize = 2048;
 
 /// What a voice reads while playing. Never changed by the audio thread.
 pub enum Table {
     None,
-    /// One cycle, −1…1, or one pass, 0…1.
+    /// One pass, 0…1.
     Time(Vec<f32>),
+    Cycle(Box<Cycle>),
 }
 impl Table {
     pub fn prepare(m: &Module) -> Self {
@@ -135,9 +148,9 @@ impl Table {
         };
         match m.kind {
             Kind::LineWave => {
-                let mut cycle = stroke.over_time(TIME_POINTS);
-                cycle.iter_mut().for_each(|v| *v = *v * 2.0 - 1.0);
-                Self::Time(cycle)
+                let mut cycle = stroke.over_time(wavetable::SIZE);
+                close(&mut cycle);
+                Self::Cycle(Box::new(Cycle::new(&cycle)))
             }
             Kind::LineMotion => Self::Time(stroke.over_time(TIME_POINTS)),
             _ => Self::None,

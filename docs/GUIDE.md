@@ -76,6 +76,7 @@ Type `CURVE`, then drag inside its graph to draw a looping control curve with 25
 A drawn line is decoration until a cable joins it to a module (**A**, then drag from the line to a box or from a box to the line). While it is connected it glows, shows its name, an output dot and a blue **+**. Removing its last cable makes it decoration again; its settings come back when you reconnect it. An arrow to a box that isn't a module, or to nothing, changes nothing.
 
 - **Straight line: a fader.** Drag the dot along it. Its position, 0–1, is the output: up is more, or right for lines closer to level. Use the cable's Amount and Offset for other ranges. Moves are smoothed over 15 ms.
+- **Waveform:** the drawing is one cycle, with Frequency and Gain. Where the pen went backwards, time goes on, so a circle plays as a full cycle; a line drawn right to left is read from its left end. If the ends don't meet, the last 3% leads back to the start. It is peak-normalized, without DC, and band-limited.
 - **Freehand line:** its cables decide. Only outputs: a **waveform**. A cable into its Trigger: a **motion**. Sound going in: a **filter**. A cable dropped on the line itself goes to Frequency if it carries a pitch, to Trigger if it carries a gate or trigger, and otherwise counts as sound. The inspector (double-click the line) can override the choice, also with a distortion or a spectrum.
 
 ## Patching
