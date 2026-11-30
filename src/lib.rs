@@ -12,6 +12,7 @@ pub mod limiter;
 pub mod lines;
 pub mod midi;
 pub mod model;
+pub mod own;
 pub mod parser;
 pub mod physical;
 pub mod project;

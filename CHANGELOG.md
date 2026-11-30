@@ -25,3 +25,4 @@
 - **Drawn partials:** choose "set of partials" for a freehand line and its height sets 64 partials, from left to right.
 - **Physical models:** STRUCK, PLUCKED, BOWED and BLOWN, and a board with all four.
 - **Frames:** draw one around boxes (F, or Cmd/Ctrl+G) to handle them as one; C closes it into a box with ports.
+- **Your own modules:** save a frame by name; writing the name in any box brings in a copy.

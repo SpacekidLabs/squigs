@@ -5,6 +5,7 @@ mod instruments;
 mod library;
 mod meter;
 mod midi;
+mod own;
 mod resonator;
 mod settings;
 mod signals;
@@ -250,6 +251,9 @@ pub struct Editor {
     knob_moved: Option<std::time::Instant>,
     /// Only set in the real app; tests never touch the user's settings.
     settings_path: Option<PathBuf>,
+    /// Your own modules; also only in the real app.
+    modules_dir: Option<PathBuf>,
+    own_modules: Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -275,6 +279,7 @@ impl Editor {
         {
             let mut editor = Self::create(cc.egui_ctx.clone());
             editor.start_settings();
+            editor.start_modules();
             editor.open_audio(editor.settings.output_device.clone());
             editor.restore_session();
             editor.start_autosave();
@@ -410,6 +415,8 @@ impl Editor {
             midi_learn: None,
             knob_moved: None,
             settings_path: None,
+            modules_dir: None,
+            own_modules: vec![],
         }
     }
 
@@ -452,6 +459,9 @@ impl Editor {
                     size[1] = size[1].max(wanted[1]);
                 }
             }
+        }
+        if let Some(id) = self.inspector {
+            self.bring_in_module(id);
         }
         if let Some(before) = self.edit_before.take() {
             self.history.record(before, &self.project);
@@ -1971,6 +1981,7 @@ impl Editor {
                             self.toggle_frames();
                             ui.close_menu();
                         }
+                        self.save_module_ui(ui);
                     } else if !self.selection.is_empty() && ui.button("Put in a frame").clicked() {
                         self.frame_selection();
                         ui.close_menu();
@@ -5060,6 +5071,7 @@ impl Editor {
             .id_salt("module-list")
             .max_height((ctx.screen_rect().height() - 315.0).max(160.0))
             .show(ui, |ui| {
+                self.own_modules_ui(ui);
                 let mut count = 0;
                 for &category in catalog::CATEGORIES {
                     let entries: Vec<_> = catalog::MODULES

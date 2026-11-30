@@ -94,6 +94,7 @@ A drawn line is decoration until a cable joins it to a module (**A**, then drag 
 - Draw one with **F**, or select boxes and press **Cmd/Ctrl+G**. Whatever lies completely inside belongs to it. Take it by its name or its edge: it moves, copies and deletes with its contents. Its inside still belongs to the boxes.
 - **C** closes the selected frame into one box and opens it again; so does its right-click menu. Cables that cross it become ports. A port stays when its cable goes; parameter ports are dragged like any blue box.
 - A cable dropped on a closed frame goes to the nearest input port. To add a port, open the frame and lay a cable across its edge.
+- **Your own modules:** right-click a frame and save it to your modules. Write its name in any box, or click + beside it in the module list, and a copy comes in. The sketch keeps that copy: it opens without your library, and replacing the module later doesn't change it. A name that belongs to a built-in module is refused. The files are ordinary sketches in `~/.squigs/modules`.
 - Frames change how a sketch looks, never how it sounds. Frames can hold frames.
 
 ## Patching
