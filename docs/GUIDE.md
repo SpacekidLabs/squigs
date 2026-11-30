@@ -21,7 +21,7 @@ How each part of Squigs works. New here? Start with the [README](../README.md). 
 
 ## Start
 
-Open **Squigs.app** and click **Play**. Playback starts stopped. Every Play starts the whole patch from the beginning, clearing sequencer positions, sample/speech playback, oscillator phases, filters, effect tails, random state, and media feedback history. The initial board is a playable sequence: CLOCK drives a STEPS melody and envelope; a painted CURVE moves filter cutoff, and a divided clock resets that curve. Edit the bars and curve while it plays. The earlier feedback and modulation board remains under **Library → Examples → Sound sketches · planning board**.
+Open **Squigs.app** and click **Play**. Playback starts stopped. Every Play starts the whole patch from the beginning, clearing sequencer positions, sample/speech playback, oscillator phases, filters, effect tails, random state, and media feedback history. The first start opens **Draw a sound**, a lesson in seven steps on a card at the bottom. It moves on when a step is done; **Skip this** moves on without. It opens only if there is no earlier session, recent sketch or recovered work, and any time from **Library → Examples**. Sequence sketches in the same list is a playable sequence: CLOCK drives a STEPS melody and envelope; a painted CURVE moves filter cutoff, and a divided clock resets that curve.
 
 Use **Modules** in the sidebar for the searchable module list and **Settings → Keyboard & module guide** / F1 for the in-app reference. Space toggles playback on the canvas and types a normal space when a text field has focus.
 
@@ -339,4 +339,4 @@ Select a file to preview it: PNG/JPEG images, readable text, audio waveforms wit
 
 Drag a file from the list onto the canvas to import it at the drop location, or use **Add to canvas**. Import uses the existing background decoder and creates an undoable embedded asset; source files are not moved or changed. Preview/import supports files up to 128 MB and decoded audio up to 32 million mono frames. Quick Look can preview larger files. Folder listings are nonrecursive and capped at 10,000 entries; inaccessible folders show a readable error.
 
-Example boards and patch recipes remain under **Library → Examples**.
+Example boards and patch recipes remain under **Library → Examples**. Among the boards are Drawn sounds and Drawn timbres (lines as waves, motions, filters, faders, partials and wavetables), Synth and filters, Boxes in boxes (frames), Poly voice and Left and right (stereo).

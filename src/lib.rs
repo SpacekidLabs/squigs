@@ -8,6 +8,7 @@ pub mod fft;
 pub mod filters;
 pub mod frames;
 pub mod graph;
+pub mod lesson;
 pub mod limiter;
 pub mod lines;
 pub mod midi;

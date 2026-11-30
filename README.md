@@ -12,7 +12,7 @@
 
 ## Your first patch
 
-Squigs opens on an example. Press **Space** to hear it, and **Space** again to stop. Then draw your own:
+The first time, Squigs opens on a short lesson: a card tells you what to draw, one thing at a time. You find it again under **Library → Examples → Draw a sound**. To start from nothing instead:
 
 1. Press **Command-N** for an empty canvas.
 2. Press **R** and drag a box. Type `OSC` and press **Enter**. This is the sound source.

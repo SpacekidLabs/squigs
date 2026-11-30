@@ -1,7 +1,7 @@
 use super::*;
 
 impl Editor {
-    fn session_path() -> Option<PathBuf> {
+    pub(super) fn session_path() -> Option<PathBuf> {
         let home = std::env::var_os("HOME")?;
         Some(PathBuf::from(home).join(".squigs/last-session.json"))
     }
@@ -11,7 +11,7 @@ impl Editor {
         };
         self.restore_session_file(&path);
     }
-    fn restore_session_file(&mut self, path: &std::path::Path) {
+    pub(super) fn restore_session_file(&mut self, path: &std::path::Path) {
         let Ok(data) = std::fs::read_to_string(path) else {
             return;
         };
@@ -36,7 +36,7 @@ impl Editor {
         };
         self.store_session_file(&path);
     }
-    fn store_session_file(&self, path: &std::path::Path) {
+    pub(super) fn store_session_file(&self, path: &std::path::Path) {
         let snapshot = if self.path.is_some() {
             &self.saved
         } else {

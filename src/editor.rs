@@ -2,6 +2,7 @@ mod autosave;
 mod controls;
 mod frames;
 mod instruments;
+mod lesson;
 mod library;
 mod meter;
 mod midi;
@@ -203,6 +204,8 @@ pub struct Editor {
     /// Output device names, refreshed when the choice is opened.
     devices: Vec<String>,
     playing: bool,
+    /// The step of the lesson that is on.
+    lesson: Option<usize>,
     recording: Option<Recording>,
     recording_started: f64,
     gate_latch: bool,
@@ -259,6 +262,7 @@ pub struct Editor {
 #[derive(Clone, Copy)]
 enum PendingAction {
     New,
+    Lesson,
     Open,
     OpenDropped,
     Example,
@@ -283,6 +287,7 @@ impl Editor {
             editor.open_audio(editor.settings.output_device.clone());
             editor.restore_session();
             editor.start_autosave();
+            editor.greet();
             editor.start_midi();
             editor
         }
@@ -291,6 +296,7 @@ impl Editor {
     pub fn open_initial(&mut self, path: &std::path::Path) -> Result<(), String> {
         self.project = project::load(path)?;
         self.saved = self.project.clone();
+        self.lesson = None;
         self.path = Some(path.to_owned());
         self.remember_sketch(path);
         self.selection.clear();
@@ -372,6 +378,7 @@ impl Editor {
             dropouts: (0, f64::NEG_INFINITY),
             devices: vec![],
             playing: false,
+            lesson: None,
             recording: None,
             recording_started: 0.0,
             gate_latch: false,
@@ -1329,6 +1336,7 @@ impl Editor {
                     .color(MUTED),
             );
             for (label, action) in [
+                ("Draw a sound · first steps", PendingAction::Lesson),
                 ("Pictures, words & feedback", PendingAction::LiveMedia),
                 ("Samples & grain clouds", PendingAction::Samples),
                 (
@@ -1780,8 +1788,10 @@ impl Editor {
     fn notices(&mut self, ctx: &egui::Context) {
         let recent = !self.message.is_empty() && ctx.input(|i| i.time) - self.message_time < 8.0;
         if recent || !self.graph.warnings.is_empty() {
+            // Above the lesson's card.
+            let up = if self.lesson.is_some() { 165.0 } else { 18.0 };
             egui::Area::new("notice".into())
-                .anchor(Align2::CENTER_BOTTOM, [0.0, -18.0])
+                .anchor(Align2::CENTER_BOTTOM, [0.0, -up])
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
                     floating_frame().show(ui, |ui| {
@@ -4844,6 +4854,7 @@ impl Editor {
         match project::save(&path, &self.project) {
             Ok(()) => {
                 self.saved = self.project.clone();
+                self.lesson = None;
                 self.remember_sketch(&path);
                 self.path = Some(path);
                 self.recovered_from = None;
@@ -4867,6 +4878,7 @@ impl Editor {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             PendingAction::New
+            | PendingAction::Lesson
             | PendingAction::Example
             | PendingAction::Planning
             | PendingAction::Sequencing
@@ -4879,6 +4891,8 @@ impl Editor {
                 let before = self.project.clone();
                 self.project = if matches!(action, PendingAction::New) {
                     Project::empty()
+                } else if matches!(action, PendingAction::Lesson) {
+                    squigs::lesson::sketch()
                 } else if let PendingAction::Board(index) = action {
                     squigs::boards::BOARDS[index].1()
                 } else if matches!(action, PendingAction::LiveMedia) {
@@ -4899,6 +4913,7 @@ impl Editor {
                     Project::default()
                 };
                 self.history.record(before, &self.project);
+                self.lesson = matches!(action, PendingAction::Lesson).then_some(0);
                 self.path = None;
                 self.recovered_from = None;
                 self.selection.clear();
@@ -5275,6 +5290,7 @@ impl eframe::App for Editor {
         self.confirmation(ctx);
         self.recovery_ui(ctx);
         self.sync_graph();
+        self.lesson_ui(ctx);
         self.poll_autosave(ctx);
         self.perform_keyboard(ctx);
         if self.recording.as_ref().is_some_and(Recording::finished)
@@ -7069,6 +7085,108 @@ mod tests {
         assert!(e.inspector.is_none());
         e.undo();
         assert_eq!(e.project, before);
+    }
+    /// The whole lesson, with nothing but the keys and drags it asks for.
+    #[test]
+    fn the_lesson_can_be_followed_with_mouse_and_keys() {
+        use squigs::lesson;
+        fn press(e: &mut Editor, key: Key) {
+            let event = key_event(key, egui::Modifiers::NONE, false);
+            let ctx = e.context.clone();
+            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 860.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events: vec![event],
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                e.keyboard(ctx);
+                e.canvas_ui(ctx);
+            });
+        }
+        fn step(e: &mut Editor) -> usize {
+            e.sync_graph();
+            frame(e, vec![]);
+            let ctx = e.context.clone();
+            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 860.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                e.canvas_ui(ctx);
+                e.lesson_ui(ctx);
+            });
+            e.lesson.unwrap()
+        }
+        let mut e = editor();
+        e.project = lesson::sketch();
+        e.lesson = Some(0);
+        e.fitted = false;
+        assert_eq!(step(&mut e), 0);
+        frame(&mut e, vec![]);
+        let at = |e: &Editor, x: f32, y: f32| e.screen([x, y]);
+        let rect = |e: &Editor, id: Id| e.bounds(e.project.element(id).unwrap()).unwrap();
+        // Room to draw above the card.
+        assert!(at(&e, 100.0, 230.0).y < e.canvas.bottom() - 160.0);
+        let out = e.graph.nodes[0].id;
+
+        press(&mut e, Key::P);
+        let points: Vec<Pos2> = (0..30)
+            .map(|i| at(&e, 100.0 + 6.0 * i as f32, 100.0 + (i * i % 50) as f32))
+            .collect();
+        frame(
+            &mut e,
+            vec![
+                egui::Event::PointerMoved(points[0]),
+                button(points[0], true),
+            ],
+        );
+        for p in &points {
+            frame(&mut e, vec![egui::Event::PointerMoved(*p)]);
+        }
+        frame(&mut e, vec![button(points[29], false)]);
+        assert_eq!(step(&mut e), 1);
+        let line = e.project.elements.last().unwrap().id;
+
+        press(&mut e, Key::A);
+        let target = rect(&e, out).center();
+        drag(&mut e, points[10], target);
+        assert_eq!(step(&mut e), 2);
+        e.playing = true;
+        assert_eq!(step(&mut e), 3);
+        e.playing = false;
+
+        press(&mut e, Key::L);
+        let (a, b) = (at(&e, 100.0, 230.0), at(&e, 300.0, 230.0));
+        drag(&mut e, a, b);
+        assert_eq!(step(&mut e), 3);
+        let fader = e.project.elements.last().unwrap().id;
+        press(&mut e, Key::A);
+        let chip = e.chip_rect(line, Param::Frequency).unwrap().center();
+        drag(&mut e, a + (b - a) * 0.3, chip);
+        assert_eq!(step(&mut e), 4);
+
+        press(&mut e, Key::V);
+        e.selection.clear();
+        let dot = e.fader_dot(e.project.element(fader).unwrap()).unwrap();
+        drag(&mut e, dot, a + (b - a) * 0.8);
+        assert_eq!(step(&mut e), 5);
+
+        press(&mut e, Key::R);
+        let (a, b) = (at(&e, 480.0, 80.0), at(&e, 620.0, 180.0));
+        drag(&mut e, a, b);
+        let boxed = *e.selection.iter().next().unwrap();
+        *e.project.element_mut(boxed).unwrap().text_mut().unwrap() = "REVERB".into();
+        e.close_inspector();
+        assert_eq!(step(&mut e), 6);
+        press(&mut e, Key::A);
+        let middle = rect(&e, boxed).center();
+        drag(&mut e, points[10], middle);
+        press(&mut e, Key::A);
+        drag(&mut e, middle, target);
+        assert_eq!(step(&mut e), lesson::STEPS.len());
+        assert!(e.graph.warnings.is_empty());
     }
     #[test]
     fn stereo_cables_are_drawn_as_two_lines() {

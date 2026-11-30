@@ -326,6 +326,7 @@ impl super::Editor {
         let before = std::mem::replace(&mut self.project, project);
         self.history.record(before, &self.project);
         self.saved = Project::empty();
+        self.lesson = None;
         self.path = None;
         self.recovered_from = recovered.path.clone();
         self.selection.clear();
