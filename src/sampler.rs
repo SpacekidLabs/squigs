@@ -141,7 +141,10 @@ impl Player {
             if self.active {
                 let next = self.position + speed * ratio / len;
                 let raw = m.position.clamp(0.0, 1.0) as f64 + next;
-                if speed != 0.0 && (raw >= 1.0 || raw < 0.0) {
+                // Written out because !contains() would also be true for NaN.
+                #[allow(clippy::manual_range_contains)]
+                let outside = raw >= 1.0 || raw < 0.0;
+                if speed != 0.0 && outside {
                     ports[Output::End as usize] = 1.0;
                     if m.looping < 0.5 {
                         self.active = false;
@@ -174,6 +177,110 @@ impl Player {
         ports[Output::Envelope as usize] = ports[0].abs();
         ports
     }
+}
+
+/// A self-contained example: no external recordings or paths are required.
+pub fn demo_project() -> crate::model::Project {
+    use crate::model::{Drawing, Endpoint, Project, INK};
+    use crate::parser::Param;
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    {
+        let mut wav = hound::WavWriter::new(
+            &mut bytes,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 24000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for i in 0..36000 {
+            let t = i as f32 / 24000.0;
+            let segment = (t * 4.0) as usize;
+            let hz = [130.81, 164.81, 196.0, 261.63, 196.0, 164.81][segment.min(5)];
+            let env = (-(t % 0.25) * 16.0).exp() * (t * 200.0).min(1.0);
+            let sample = ((std::f32::consts::TAU * hz * t).sin()
+                + 0.25 * (std::f32::consts::TAU * hz * 2.0 * t).sin())
+                * env
+                * 0.5;
+            wav.write_sample((sample * 32767.0) as i16).unwrap();
+        }
+        wav.finalize().unwrap();
+    }
+    let asset = crate::media::Asset::from_bytes(
+        "Plucked phrase.wav".into(),
+        "Generated Squigs demo".into(),
+        bytes.into_inner(),
+    )
+    .unwrap();
+    let mut project = Project::empty();
+    project.title = "Samples & grain clouds".into();
+    let mut node = |text: &str, position, size| {
+        project.add(
+            Drawing::Rectangle {
+                text: text.into(),
+                position,
+                size,
+            },
+            INK,
+        )
+    };
+    let clock = node("CLOCK\nBPM 60", [80.0, 200.0], [150.0, 96.0]);
+    let sampler = node("SAMPLER\nGAIN 0.7\nLOOP 0", [320.0, 350.0], [300.0, 190.0]);
+    let granular = node(
+        "GRANULAR\nSPEED 0.2\nGRAINSIZE 120 ms\nDENSITY 30\nSEMITONES 12\nSPREAD 0.08\nGAIN 0.5",
+        [720.0, 350.0],
+        [300.0, 190.0],
+    );
+    let out = node("OUT\nGAIN 0.5", [1100.0, 500.0], [144.0, 64.0]);
+    for id in [sampler, granular] {
+        let e = project.element_mut(id).unwrap();
+        e.asset = Some(asset.clone());
+        e.compact = true;
+        e.exposed = Some(if id == sampler {
+            vec![
+                Param::Trigger,
+                Param::Position,
+                Param::EndPosition,
+                Param::Semitones,
+            ]
+        } else {
+            vec![
+                Param::Position,
+                Param::GrainSize,
+                Param::Density,
+                Param::Spread,
+            ]
+        });
+    }
+    for (from, to, parameter) in [
+        (clock, sampler, Some(Param::Trigger)),
+        (sampler, out, None),
+        (granular, out, None),
+    ] {
+        let edge = project.add(
+            Drawing::Arrow {
+                from: Endpoint {
+                    position: [0.0; 2],
+                    attached: Some(from),
+                    parameter: None,
+                    output: Output::Main,
+                },
+                to: Endpoint {
+                    position: [0.0; 2],
+                    attached: Some(to),
+                    parameter,
+                    output: Output::Main,
+                },
+            },
+            INK,
+        );
+        if parameter.is_some() {
+            project.element_mut(edge).unwrap().mapping = crate::model::Mapping::Replace;
+        }
+    }
+    project
 }
 
 #[cfg(test)]
@@ -288,108 +395,4 @@ mod tests {
         assert_eq!(p.position, pos);
         assert_eq!(p.grains[0].age, age);
     }
-}
-
-/// A self-contained example: no external recordings or paths are required.
-pub fn demo_project() -> crate::model::Project {
-    use crate::model::{Drawing, Endpoint, Project, INK};
-    use crate::parser::Param;
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    {
-        let mut wav = hound::WavWriter::new(
-            &mut bytes,
-            hound::WavSpec {
-                channels: 1,
-                sample_rate: 24000,
-                bits_per_sample: 16,
-                sample_format: hound::SampleFormat::Int,
-            },
-        )
-        .unwrap();
-        for i in 0..36000 {
-            let t = i as f32 / 24000.0;
-            let segment = (t * 4.0) as usize;
-            let hz = [130.81, 164.81, 196.0, 261.63, 196.0, 164.81][segment.min(5)];
-            let env = (-(t % 0.25) * 16.0).exp() * (t * 200.0).min(1.0);
-            let sample = ((std::f32::consts::TAU * hz * t).sin()
-                + 0.25 * (std::f32::consts::TAU * hz * 2.0 * t).sin())
-                * env
-                * 0.5;
-            wav.write_sample((sample * 32767.0) as i16).unwrap();
-        }
-        wav.finalize().unwrap();
-    }
-    let asset = crate::media::Asset::from_bytes(
-        "Plucked phrase.wav".into(),
-        "Generated Squigs demo".into(),
-        bytes.into_inner(),
-    )
-    .unwrap();
-    let mut project = Project::empty();
-    project.title = "Samples & grain clouds".into();
-    let mut node = |text: &str, position, size| {
-        project.add(
-            Drawing::Rectangle {
-                text: text.into(),
-                position,
-                size,
-            },
-            INK,
-        )
-    };
-    let clock = node("CLOCK\nBPM 60", [80.0, 200.0], [150.0, 96.0]);
-    let sampler = node("SAMPLER\nGAIN 0.7\nLOOP 0", [320.0, 350.0], [300.0, 190.0]);
-    let granular = node(
-        "GRANULAR\nSPEED 0.2\nGRAINSIZE 120 ms\nDENSITY 30\nSEMITONES 12\nSPREAD 0.08\nGAIN 0.5",
-        [720.0, 350.0],
-        [300.0, 190.0],
-    );
-    let out = node("OUT\nGAIN 0.5", [1100.0, 500.0], [144.0, 64.0]);
-    for id in [sampler, granular] {
-        let e = project.element_mut(id).unwrap();
-        e.asset = Some(asset.clone());
-        e.compact = true;
-        e.exposed = Some(if id == sampler {
-            vec![
-                Param::Trigger,
-                Param::Position,
-                Param::EndPosition,
-                Param::Semitones,
-            ]
-        } else {
-            vec![
-                Param::Position,
-                Param::GrainSize,
-                Param::Density,
-                Param::Spread,
-            ]
-        });
-    }
-    for (from, to, parameter) in [
-        (clock, sampler, Some(Param::Trigger)),
-        (sampler, out, None),
-        (granular, out, None),
-    ] {
-        let edge = project.add(
-            Drawing::Arrow {
-                from: Endpoint {
-                    position: [0.0; 2],
-                    attached: Some(from),
-                    parameter: None,
-                    output: Output::Main,
-                },
-                to: Endpoint {
-                    position: [0.0; 2],
-                    attached: Some(to),
-                    parameter,
-                    output: Output::Main,
-                },
-            },
-            INK,
-        );
-        if parameter.is_some() {
-            project.element_mut(edge).unwrap().mapping = crate::model::Mapping::Replace;
-        }
-    }
-    project
 }
