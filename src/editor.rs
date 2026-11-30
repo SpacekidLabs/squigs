@@ -5234,6 +5234,10 @@ fn parameter_scale(kind: Kind, param: Param) -> Option<f32> {
                     | Kind::Hat
                     | Kind::Gendy
                     | Kind::Wavetable
+                    | Kind::Struck
+                    | Kind::Plucked
+                    | Kind::Bowed
+                    | Kind::Blown
                     | Kind::ColorNoise
                     | Kind::Crackle
             ) {

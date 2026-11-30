@@ -4,6 +4,7 @@ use crate::{
     chaos::{ColorNoise, Crackle, Dust, Gendy, Logistic, Lorenz},
     drums::{Hat, Kick, Snare},
     parser::{Kind, Module},
+    physical::{Blown, Bowed, Plucked, Struck},
     synth::Synth,
 };
 
@@ -12,6 +13,10 @@ pub enum Unit {
     Snare(Snare),
     Hat(Hat),
     Synth(Synth),
+    Struck(Struck),
+    Plucked(Plucked),
+    Bowed(Bowed),
+    Blown(Blown),
     ColorNoise(ColorNoise),
     Dust(Dust),
     Crackle(Crackle),
@@ -20,7 +25,7 @@ pub enum Unit {
     Gendy(Gendy),
 }
 impl Unit {
-    pub fn new(kind: Kind, _rate: f32, seed: u32) -> Option<Self> {
+    pub fn new(kind: Kind, rate: f32, seed: u32) -> Option<Self> {
         Some(match kind {
             Kind::Kick => Self::Kick(Kick::default()),
             Kind::Snare => Self::Snare(Snare::new(seed)),
@@ -32,6 +37,10 @@ impl Unit {
             Kind::Logistic => Self::Logistic(Logistic::default()),
             Kind::Lorenz => Self::Lorenz(Lorenz::default()),
             Kind::Gendy => Self::Gendy(Gendy::new(seed)),
+            Kind::Struck => Self::Struck(Struck::default()),
+            Kind::Plucked => Self::Plucked(Plucked::new(rate, seed)),
+            Kind::Bowed => Self::Bowed(Bowed::new(rate)),
+            Kind::Blown => Self::Blown(Blown::new(rate, seed)),
             _ => return None,
         })
     }
@@ -41,6 +50,10 @@ impl Unit {
             Self::Snare(unit) => *unit = Snare::new(seed),
             Self::Hat(unit) => *unit = Hat::new(seed),
             Self::Synth(unit) => *unit = Synth::default(),
+            Self::Struck(unit) => *unit = Struck::default(),
+            Self::Plucked(unit) => unit.reset(seed),
+            Self::Bowed(unit) => unit.reset(),
+            Self::Blown(unit) => unit.reset(seed),
             Self::ColorNoise(unit) => *unit = ColorNoise::new(seed),
             Self::Dust(unit) => *unit = Dust::new(seed),
             Self::Crackle(unit) => *unit = Crackle::default(),
@@ -55,6 +68,10 @@ impl Unit {
             Self::Snare(unit) => unit.process(input, m, rate),
             Self::Hat(unit) => unit.process(input, m, rate),
             Self::Synth(unit) => unit.process(m, rate),
+            Self::Struck(unit) => unit.process(input, m, rate),
+            Self::Plucked(unit) => unit.process(input, m, rate),
+            Self::Bowed(unit) => unit.process(input, m, rate),
+            Self::Blown(unit) => unit.process(input, m, rate),
             Self::ColorNoise(unit) => unit.process(m, rate),
             Self::Dust(unit) => unit.process(m, rate, ports),
             Self::Crackle(unit) => unit.process(m, rate),

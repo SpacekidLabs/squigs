@@ -81,6 +81,10 @@ pub enum Kind {
     Lorenz,
     Gendy,
     Wavetable,
+    Struck,
+    Plucked,
+    Bowed,
+    Blown,
     LineWave,
     LineMotion,
     LineFilter,
@@ -172,6 +176,10 @@ impl Kind {
             Self::Lorenz => "Lorenz attractor",
             Self::Gendy => "Stochastic wave",
             Self::Wavetable => "Wavetable",
+            Self::Struck => "Struck bar",
+            Self::Plucked => "Plucked string",
+            Self::Bowed => "Bowed string",
+            Self::Blown => "Blown pipe",
             Self::LineWave => "Drawn waveform",
             Self::LineMotion => "Drawn envelope or motion",
             Self::LineFilter => "Drawn filter",
@@ -404,6 +412,25 @@ impl Kind {
             Self::Crackle | Self::Logistic | Self::Lorenz => &[Frequency, Depth, Amplitude],
             Self::Gendy => &[Frequency, Depth, Spread, Amplitude],
             Self::Wavetable => &[Frequency, Position, Amplitude],
+            Self::Struck => &[
+                Trigger, Velocity, Frequency, Decay, Position, Brightness, Material, Amplitude,
+            ],
+            Self::Plucked => &[
+                Trigger, Velocity, Frequency, Decay, Position, Brightness, Amplitude,
+            ],
+            Self::Bowed => &[
+                Gate, Velocity, Frequency, Depth, Position, Brightness, Attack, Release, Amplitude,
+            ],
+            Self::Blown => &[
+                Gate,
+                Velocity,
+                Frequency,
+                Breathiness,
+                Brightness,
+                Attack,
+                Release,
+                Amplitude,
+            ],
             Self::LineMotion => &[Trigger, Time, Loop, Amplitude],
             Self::LineFilter | Self::LineSpectrum => &[Mix, Amplitude],
             Self::LineShape => &[Drive, Amplitude],
@@ -974,7 +1001,20 @@ impl Param {
             Self::ShiftX => -1.0..=1.0,
             Self::ShiftY => -1.0..=1.0,
             Self::Rotate => -180.0..=180.0,
-            Self::Brightness if matches!(kind, Kind::Modal | Kind::Snare | Kind::Hat) => 0.0..=1.0,
+            Self::Brightness
+                if matches!(
+                    kind,
+                    Kind::Modal
+                        | Kind::Snare
+                        | Kind::Hat
+                        | Kind::Struck
+                        | Kind::Plucked
+                        | Kind::Bowed
+                        | Kind::Blown
+                ) =>
+            {
+                0.0..=1.0
+            }
             Self::Material => 0.0..=1.0,
             Self::Brightness => -1.0..=1.0,
             Self::Contrast => 0.0..=4.0,
@@ -1354,6 +1394,8 @@ impl Module {
                 Kind::Kick => 0.5,
                 Kind::Snare => 0.25,
                 Kind::Hat => 0.12,
+                Kind::Struck => 1.0,
+                Kind::Plucked => 2.0,
                 _ => 0.2,
             },
             sustain: 0.7,
@@ -1381,7 +1423,11 @@ impl Module {
             gate: if kind == Kind::Granular { 1.0 } else { 0.0 },
             clock: 0.0,
             reset: 0.0,
-            position: 0.0,
+            position: if matches!(kind, Kind::Struck | Kind::Plucked | Kind::Bowed) {
+                0.3
+            } else {
+                0.0
+            },
             direction: 1.0,
             length: if kind == Kind::PianoRoll { 16.0 } else { 8.0 },
             width: 0.5,
@@ -1404,7 +1450,7 @@ impl Module {
             level_b: 1.0,
             level_c: 1.0,
             level_d: 1.0,
-            breathiness: 0.05,
+            breathiness: if kind == Kind::Blown { 0.2 } else { 0.0 },
             trigger: 0.0,
             voicing: 1.0,
             formant: 1.0,
@@ -1438,6 +1484,7 @@ impl Module {
             brightness: match kind {
                 Kind::Modal => 0.75,
                 Kind::Snare | Kind::Hat => 0.5,
+                Kind::Struck | Kind::Plucked | Kind::Bowed | Kind::Blown => 0.5,
                 _ => 0.0,
             },
             contrast: 1.0,
@@ -1544,6 +1591,10 @@ pub fn parse(text: &str) -> Option<Module> {
         "LORENZ" => Kind::Lorenz,
         "GENDY" | "STOCHASTIC" => Kind::Gendy,
         "WAVETABLE" | "WAVE TABLE" => Kind::Wavetable,
+        "STRUCK" | "STRUCK BAR" => Kind::Struck,
+        "PLUCKED" | "PLUCK" => Kind::Plucked,
+        "BOWED" | "BOW" => Kind::Bowed,
+        "BLOWN" | "BLOW" => Kind::Blown,
         // Settings of drawn lines; a box with this name has no drawing and stays silent.
         "LINE WAVE" => Kind::LineWave,
         "LINE MOTION" => Kind::LineMotion,

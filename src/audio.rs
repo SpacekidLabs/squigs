@@ -1126,7 +1126,11 @@ impl Engine {
                 | Kind::Crackle
                 | Kind::Logistic
                 | Kind::Lorenz
-                | Kind::Gendy => {
+                | Kind::Gendy
+                | Kind::Struck
+                | Kind::Plucked
+                | Kind::Bowed
+                | Kind::Blown => {
                     m.gate = gate as u8 as f32;
                     m.wave = v.target.wave;
                     s.unit

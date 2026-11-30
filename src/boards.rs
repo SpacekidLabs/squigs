@@ -7,7 +7,11 @@ use crate::{
 
 pub type Board = (&'static str, fn() -> Project);
 /// Every board in the Library, besides the ones built by their own modules.
-pub const BOARDS: &[Board] = &[("Drum machine", drums), ("Noise and chaos", chaos)];
+pub const BOARDS: &[Board] = &[
+    ("Drum machine", drums),
+    ("Noise and chaos", chaos),
+    ("Four bodies", bodies),
+];
 
 fn finish(mut p: Project, title: &str, hint: &str) -> Project {
     p.title = title.into();
@@ -109,6 +113,65 @@ fn chaos() -> Project {
         p,
         "Noise and chaos",
         "A logistic map picks the notes, a Lorenz attractor sweeps the noise, dust strikes the resonator.",
+    )
+}
+
+fn bodies() -> Project {
+    const REPLACE: crate::model::Mapping = crate::model::Mapping::Replace;
+    const fn into(from: usize, output: Output, to: usize, param: Param) -> Wire {
+        (from, output, to, Some(param), 1.0, REPLACE)
+    }
+    let p = assemble(
+        &[
+            (
+                "STEPS\n4 Hz\nMODE NOTES\nVALUES C4 E4 G4 B4 A4 G4 E4 D4\nGATES 1 0 1 1 0 1 1 1",
+                0.0,
+                0.0,
+            ),
+            ("STRUCK\nDECAY 600 ms\nMATERIAL 0.7", 2.4, 0.0),
+            (
+                "STEPS\n3 Hz\nMODE NOTES\nVALUES C3 G3 E3 G3 A2 E3 C3 E3\nGATES 1 1 1 0 1 1 1 1",
+                0.0,
+                1.0,
+            ),
+            ("PLUCKED\nDECAY 1.5 s\nGAIN 0.8", 2.4, 1.0),
+            (
+                "STEPS\n0.5 Hz\nMODE NOTES\nVALUES C2 A1 F1 G1\nLENGTH 4\nWIDTH 0.9",
+                0.0,
+                2.0,
+            ),
+            ("BOWED\nGAIN 0.9", 2.4, 2.0),
+            (
+                "STEPS\n0.25 Hz\nMODE NOTES\nVALUES G4 E4 A4 B4\nLENGTH 4\nWIDTH 0.6",
+                0.0,
+                3.0,
+            ),
+            ("BLOWN\nGAIN 0.35", 2.4, 3.0),
+            ("MIX\nGAIN 0.45", 4.0, 1.2),
+            ("REVERB\nMIX 0.2", 5.2, 1.2),
+            ("OUT\nGAIN 0.7", 6.4, 1.2),
+        ],
+        &[
+            into(0, Output::Main, 1, Param::Frequency),
+            into(0, Output::Trigger, 1, Param::Trigger),
+            into(2, Output::Main, 3, Param::Frequency),
+            into(2, Output::Trigger, 3, Param::Trigger),
+            into(4, Output::Main, 5, Param::Frequency),
+            into(4, Output::Gate, 5, Param::Gate),
+            into(6, Output::Main, 7, Param::Frequency),
+            into(6, Output::Gate, 7, Param::Gate),
+            audio(1, 8),
+            control(3, 8, Param::Operand, 1.0),
+            control(5, 8, Param::InputC, 1.0),
+            control(7, 8, Param::InputD, 1.0),
+            audio(8, 9),
+            audio(9, 10),
+        ],
+    );
+    finish(
+        p,
+        "Four bodies",
+        "Struck, plucked, bowed and blown. Try audio into a body, or into its Frequency.",
     )
 }
 

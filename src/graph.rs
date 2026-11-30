@@ -378,6 +378,23 @@ pub fn interpret_new_connection(project: &mut Project, wire: Id) {
                 .is_some_and(|e| matches!(e.drawing, Drawing::Freehand { .. }))
         {
             // A line drawn into it, as one more wave.
+        } else if matches!(
+            target.kind,
+            Kind::Struck | Kind::Plucked | Kind::Bowed | Kind::Blown
+        ) {
+            let struck = matches!(target.kind, Kind::Struck | Kind::Plucked);
+            parameter = match crate::lines::carries(&source, from.output) {
+                crate::lines::Carries::Pitch => Some(Param::Frequency),
+                crate::lines::Carries::Event if struck => Some(Param::Trigger),
+                crate::lines::Carries::Event => Some(Param::Gate),
+                // Sound sets it in motion too.
+                crate::lines::Carries::Signal => None,
+            };
+            if parameter.is_some() {
+                amount = 1.0;
+                offset = 0.0;
+                mapping = Mapping::Replace;
+            }
         } else if !target.kind.has_input() {
             parameter = Some(match target.kind {
                 Kind::Adsr => Param::Gate,

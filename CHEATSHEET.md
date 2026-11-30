@@ -4,7 +4,7 @@ Open **Modules** in the sidebar in the app for the searchable, click-to-place dr
 
 Draw a rectangle, put the module name on the first nonblank line, and connect it to another box with an arrow. Parameters go on separate lines. Click **Play** to listen.
 
-## 80 working modules
+## 84 working modules
 
 ### Sequencing & timing
 
@@ -40,6 +40,10 @@ Draw a rectangle, put the module name on the first nonblank line, and connect it
 | TEXT FX | Live text: shift characters, scroll, scramble and feed the result back. Pictures become brightness-mapped characters; normalized and raw character outputs drive sound. | Frame rate 0.25–30 updates/s; Character shift ±95; Scroll ±256; Scramble 0–1; Feedback 0–1 chooses previous-result characters. Position/Speed scan; Freeze; Reset; Gain. Up to 256 Unicode characters. Whole-media input replaces local words. Main is code/127 clamped 0–1; Raw is Unicode. Full live text-to-speech is not supported; use numeric vowel modulation. | TEXTFX, LIVE TEXT, WORDS, SCRAMBLE |
 | SYNTH | A whole voice: oscillator, filter and envelope. Drop KEYBOARD Pitch and Gate on it. | SINE, SAW or SQUARE; Width of the square. Pitch cables land on Frequency, gates on Gate. Cutoff and Q of a 24 dB ladder filter; Depth 0–1 is how far the envelope opens it (6 octaves). Attack, Decay, Sustain, Release; Velocity; Gain. | SYNTH VOICE |
 | WAVETABLE | Morph through waves: freehand lines cabled into it, or an audio file dropped on it. | Position 0–1 moves through the waves, at audio rate if you like; Frequency; Gain. Lines count from left to right; a file is read in frames of 2048 samples, a short one as a single cycle; up to 64 waves, files before lines. Without any: sine, triangle, saw, square. | WAVE TABLE |
+| STRUCK | A bar hit by a hammer. RESONATOR BANK is the same idea without the hammer. | Trigger strikes, at Velocity. Frequency, Decay; Position from the end (0) to the middle (1); Brightness: hardness of the hammer; Material from wood (0) to metal (1); Gain. Sound into the body rings it too. | STRUCK BAR |
+| PLUCKED | A plucked string. | Trigger plucks, at Velocity. Frequency, Decay; Position of the finger; Brightness; Gain. Sound into the body shakes the string. | PLUCK |
+| BOWED | A bowed string: it sounds as long as Gate is up. | Gate moves the bow, Velocity how fast; Depth is its pressure; Position from the bridge; Frequency, Brightness; Attack, Release; Gain. Sound into the body moves the bow. | BOW |
+| BLOWN | A pipe with a reed: it sounds as long as Gate is up. | Gate blows, Velocity how hard; Breathiness; Frequency; Brightness: how hard the reed is pressed; Attack, Release; Gain. Sound into the body is breath too. | BLOW |
 | KICK | A bass drum. Send it a trigger or gate and it sounds. | Body or Trigger: a rising edge through 0.5 strikes; Velocity 0–1 is read then. Frequency is where the pitch ends, Depth 0–1 how far it falls; Decay to −60 dB; Drive; Gain. | BASS DRUM |
 | SNARE | A snare drum: two tones and a burst of wires. | Body or Trigger strikes; Velocity. Frequency and Decay; Mix from tone (0) to wires (1); Brightness 0–1 of the wires; Gain. | SNARE DRUM |
 | HAT | A hi-hat. A short Decay is closed, a long one open. | Body or Trigger strikes; Velocity. Frequency of the metal, Decay, Brightness 0–1; Gain. | HIHAT, HI-HAT |
@@ -172,6 +176,44 @@ RELEASE 300 ms
 WAVETABLE
 220 Hz
 POSITION 0
+```
+
+### STRUCK
+
+```text
+STRUCK
+220 Hz
+DECAY 1 s
+BRIGHTNESS 0.5
+```
+
+### PLUCKED
+
+```text
+PLUCKED
+220 Hz
+DECAY 2 s
+BRIGHTNESS 0.5
+```
+
+### BOWED
+
+```text
+BOWED
+220 Hz
+DEPTH 0.6
+ATTACK 60 ms
+RELEASE 200 ms
+```
+
+### BLOWN
+
+```text
+BLOWN
+220 Hz
+BREATHINESS 0.2
+ATTACK 40 ms
+RELEASE 150 ms
 ```
 
 ### KICK

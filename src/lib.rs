@@ -12,6 +12,7 @@ pub mod lines;
 pub mod midi;
 pub mod model;
 pub mod parser;
+pub mod physical;
 pub mod project;
 pub mod recipes;
 pub mod recording;
