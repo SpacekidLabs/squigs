@@ -1,3 +1,4 @@
+mod autosave;
 mod controls;
 mod instruments;
 mod library;
@@ -219,6 +220,10 @@ pub struct Editor {
     /// A sketch file dropped on the window, opened once the unsaved-changes prompt is answered.
     dropped_sketch: Option<PathBuf>,
     skipped_sketches: usize,
+    autosave: Option<autosave::Autosave>,
+    recovered: Vec<autosave::Recovered>,
+    /// The file recovered work came from; only a suggestion for where to save it.
+    recovered_from: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy)]
@@ -242,6 +247,7 @@ impl Editor {
         {
             let mut editor = Self::create(cc.egui_ctx.clone(), true);
             editor.restore_session();
+            editor.start_autosave();
             editor
         }
     }
@@ -370,6 +376,9 @@ impl Editor {
             confirm: None,
             dropped_sketch: None,
             skipped_sketches: 0,
+            autosave: None,
+            recovered: vec![],
+            recovered_from: None,
         }
     }
 
@@ -3350,7 +3359,7 @@ impl Editor {
         if toggle {
             self.toggle_playback(ctx);
         }
-        if self.confirm.is_some() {
+        if self.confirm.is_some() || !self.recovered.is_empty() {
             return;
         }
         if self.inline_edit.is_some()
@@ -4460,12 +4469,17 @@ impl Editor {
             let mut dialog = rfd::FileDialog::new()
                 .add_filter("Squigs sketch", &[project::EXTENSION])
                 .set_file_name(format!("my-sketch.{}", project::EXTENSION));
-            if let Some(old) = self.path.as_deref() {
+            if let Some(old) = self.path.as_deref().or(self.recovered_from.as_deref()) {
                 if let Some(dir) = old.parent() {
                     dialog = dialog.set_directory(dir);
                 }
                 if let Some(stem) = old.file_stem().and_then(|s| s.to_str()) {
-                    dialog = dialog.set_file_name(format!("{stem}.{}", project::EXTENSION));
+                    let suffix = if self.path.is_none() {
+                        " (recovered)"
+                    } else {
+                        ""
+                    };
+                    dialog = dialog.set_file_name(format!("{stem}{suffix}.{}", project::EXTENSION));
                 }
             }
             dialog.save_file()
@@ -4479,6 +4493,7 @@ impl Editor {
             Ok(()) => {
                 self.saved = self.project.clone();
                 self.path = Some(path);
+                self.recovered_from = None;
                 self.notify(ctx, "Sketch saved.");
                 true
             }
@@ -4529,6 +4544,7 @@ impl Editor {
                 };
                 self.history.record(before, &self.project);
                 self.path = None;
+                self.recovered_from = None;
                 self.selection.clear();
                 self.fitted = false;
             }
@@ -4572,6 +4588,7 @@ impl Editor {
                 self.history.record(before, &self.project);
                 self.saved = self.project.clone();
                 self.path = Some(path);
+                self.recovered_from = None;
                 self.selection.clear();
                 self.fitted = false;
                 self.notify(ctx, "Sketch opened.");
@@ -4837,6 +4854,7 @@ impl Editor {
 impl eframe::App for Editor {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.store_session();
+        self.finish_autosave();
     }
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if ctx.input(|i| i.viewport().close_requested()) && self.dirty() {
@@ -4874,7 +4892,9 @@ impl eframe::App for Editor {
                 });
         }
         self.confirmation(ctx);
+        self.recovery_ui(ctx);
         self.sync_graph();
+        self.poll_autosave(ctx);
         self.perform_keyboard(ctx);
         if self.recording.as_ref().is_some_and(Recording::finished)
             || (self.recording.is_some()
