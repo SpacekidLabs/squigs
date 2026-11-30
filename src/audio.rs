@@ -24,6 +24,8 @@ pub struct Monitor {
     pub output: AtomicUsize,
     pub values: [AtomicU32; OUTPUTS],
     pub parameters: [AtomicU32; crate::parser::PARAMS],
+    /// Average processing time of this box in nanoseconds per sample.
+    cost: AtomicU32,
 }
 impl Default for Monitor {
     fn default() -> Self {
@@ -36,10 +38,14 @@ impl Default for Monitor {
             output: AtomicUsize::new(0),
             values: std::array::from_fn(|_| AtomicU32::new(0)),
             parameters: std::array::from_fn(|_| AtomicU32::new(0)),
+            cost: AtomicU32::new(0),
         }
     }
 }
 impl Monitor {
+    pub fn cost(&self) -> f32 {
+        f32::from_bits(self.cost.load(Ordering::Relaxed))
+    }
     pub fn play_note(&self, note: Option<u8>, velocity: f32) {
         let packed = note
             .map(|n| {
@@ -57,6 +63,7 @@ impl Monitor {
     }
 }
 
+const METER_EVERY: usize = 101;
 const TRANSPORT_PLAYING: usize = 1;
 const TRANSPORT_RESTART: usize = 2;
 
@@ -70,6 +77,10 @@ pub struct Shared {
     pub level: AtomicU32,
     /// Listening gain; recordings are taken before it.
     volume: AtomicU32,
+    /// Smoothed share of the available time used by the callback.
+    load: AtomicU32,
+    /// Buffers that took longer than they last.
+    dropouts: AtomicUsize,
     pub scope: [AtomicU32; 96],
 }
 impl Default for Shared {
@@ -83,6 +94,8 @@ impl Default for Shared {
             failed: AtomicBool::new(false),
             level: AtomicU32::new(0),
             volume: AtomicU32::new(1.0f32.to_bits()),
+            load: AtomicU32::new(0),
+            dropouts: AtomicUsize::new(0),
             scope: std::array::from_fn(|_| AtomicU32::new(0)),
         }
     }
@@ -213,6 +226,13 @@ impl Audio {
     pub fn level(&self) -> f32 {
         f32::from_bits(self.shared.level.load(Ordering::Relaxed))
     }
+    /// Share of the available time the sound takes, 0–1 (above 1 drops out).
+    pub fn load(&self) -> f32 {
+        f32::from_bits(self.shared.load.load(Ordering::Relaxed))
+    }
+    pub fn dropouts(&self) -> usize {
+        self.shared.dropouts.load(Ordering::Relaxed)
+    }
     pub fn set_volume(&self, gain: f32) {
         self.shared.volume.store(gain.to_bits(), Ordering::Relaxed);
     }
@@ -230,6 +250,22 @@ pub fn devices() -> Vec<String> {
 }
 fn find_device(names: &[String], wanted: Option<&str>) -> Option<usize> {
     wanted.and_then(|wanted| names.iter().position(|name| name == wanted))
+}
+
+/// Time used by each callback against the time its buffer lasts.
+#[derive(Default)]
+struct LoadMeter {
+    load: f32,
+}
+impl LoadMeter {
+    /// Returns the smoothed load and whether this buffer came too late. Smoothed over
+    /// about 0.3 s whatever the buffer size.
+    fn buffer(&mut self, took: f32, lasts: f32) -> (f32, bool) {
+        let lasts = lasts.max(1e-6);
+        let load = took / lasts;
+        self.load += (1.0 - (-lasts / 0.3).exp()) * (load - self.load);
+        (self.load, load > 1.0)
+    }
 }
 
 /// Master volume with a 15 ms ramp, so moving it makes no steps.
@@ -261,15 +297,16 @@ where
     let channels = config.channels as usize;
     let mut engine = Engine::new(&Graph::default(), config.sample_rate.0 as f32);
     let error = shared.clone();
-    let mut volume = Volume::new(
-        f32::from_bits(shared.volume.load(Ordering::Relaxed)),
-        config.sample_rate.0 as f32,
-    );
+    let mut meter = LoadMeter::default();
+    engine.metering = true;
+    let rate = config.sample_rate.0 as f32;
+    let mut volume = Volume::new(f32::from_bits(shared.volume.load(Ordering::Relaxed)), rate);
     let mut scope_index = 0;
     let mut scope_clock = 0;
     device.build_output_stream(
         config,
         move |data: &mut [T], _| {
+            let start = std::time::Instant::now();
             // Never drop a graph or allocate on this callback. If the UI is behind,
             // retain the current graph until it has collected a retired one.
             if !shared.retired.is_full() {
@@ -319,6 +356,14 @@ where
             shared.level.store(peak.to_bits(), Ordering::Relaxed);
             if recording {
                 shared.capture.end_buffer();
+            }
+            let (load, late) = meter.buffer(
+                start.elapsed().as_secs_f32(),
+                (data.len() / channels) as f32 / rate,
+            );
+            shared.load.store(load.to_bits(), Ordering::Relaxed);
+            if late && playing {
+                shared.dropouts.fetch_add(1, Ordering::Relaxed);
             }
         },
         move |_| {
@@ -415,6 +460,9 @@ pub struct Engine {
     auxiliary: Vec<[f32; OUTPUTS]>,
     previous_auxiliary: Vec<[f32; OUTPUTS]>,
     transport_running: bool,
+    /// Measure the time each box takes, once every METER_EVERY samples.
+    pub metering: bool,
+    meter_tick: usize,
     rate: f32,
     smoothing: f32,
     gain: f32,
@@ -486,6 +534,8 @@ impl Engine {
             auxiliary: vec![[0.0; OUTPUTS]; graph.nodes.len()],
             previous_auxiliary: vec![[0.0; OUTPUTS]; graph.nodes.len()],
             transport_running: true,
+            metering: false,
+            meter_tick: 0,
             rate,
             smoothing: 1.0 - (-1.0 / (rate * 0.015)).exp(),
             gain: 0.0,
@@ -522,6 +572,7 @@ impl Engine {
                 self.auxiliary[i] = old.auxiliary[j];
             }
         }
+        self.metering = old.metering;
         self.gain = old.gain;
         self.last = old.last;
         self.dc_input = old.dc_input;
@@ -612,6 +663,10 @@ impl Engine {
         let mut output = [0.0; 2];
         self.previous.copy_from_slice(&self.values);
         self.previous_auxiliary.copy_from_slice(&self.auxiliary);
+        // A prime interval, so it can't stay in step with a pattern or block size.
+        // One clock read per box on 1 of 101 samples; no system call on macOS.
+        self.meter_tick = (self.meter_tick + 1) % METER_EVERY;
+        let mut mark = (self.metering && self.meter_tick == 0).then(std::time::Instant::now);
         for &i in &self.order {
             let signal = |edge: &crate::graph::Edge| {
                 let raw = if edge.output == Output::Main {
@@ -1225,6 +1280,16 @@ impl Engine {
                     .cursor
                     .store((cursor + 1) % TRACE, Ordering::Release);
             }
+            if let Some(mark) = &mut mark {
+                let now = std::time::Instant::now();
+                let cost = v.monitor.cost();
+                // A sample interrupted by the system says nothing about the box.
+                let took = (now.duration_since(*mark).as_nanos() as f32).min(cost * 8.0 + 500.0);
+                v.monitor
+                    .cost
+                    .store((cost + 0.01 * (took - cost)).to_bits(), Ordering::Relaxed);
+                *mark = now;
+            }
         }
         self.gain += self.smoothing * ((if playing { 0.55 } else { 0.0 }) - self.gain);
         // Each speaker retains independent DC removal and transition smoothing.
@@ -1369,6 +1434,34 @@ mod tests {
                 assert_ne!(initial[i], a.frames[i], "each live medium should evolve");
             }
         }
+    }
+
+    #[test]
+    fn load_meter_settles_and_reports_late_buffers() {
+        let mut meter = LoadMeter::default();
+        for _ in 0..400 {
+            assert!(!meter.buffer(0.001, 0.01).1);
+        }
+        assert!((meter.load - 0.1).abs() < 0.001);
+        assert!(meter.buffer(0.011, 0.01).1, "late buffer");
+    }
+
+    #[test]
+    fn costly_boxes_stand_out_and_metering_leaves_the_sound_alone() {
+        let graph = serial_patch(&["NOISE", "MODAL", "GAIN"]);
+        let mut plain = Engine::new(&graph, 48_000.0);
+        let mut metered = Engine::new(&graph, 48_000.0);
+        metered.metering = true;
+        for _ in 0..96_000 {
+            assert_eq!(
+                plain.sample_stereo(true, false),
+                metered.sample_stereo(true, false)
+            );
+        }
+        let cost = |engine: &Engine, i: usize| engine.voices[i].monitor.cost();
+        assert_eq!(cost(&plain, 1), 0.0);
+        let (gain, modal) = (cost(&metered, 2), cost(&metered, 1));
+        assert!(modal > gain, "modal {modal} ns, gain {gain} ns");
     }
 
     #[test]

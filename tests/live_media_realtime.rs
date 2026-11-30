@@ -27,16 +27,12 @@ static ALLOCATOR: Counted = Counted;
 #[test]
 fn live_feedback_playback_and_restart_neither_allocate_nor_free() {
     let mut project = squigs::live_media::demo_project();
-    for label in [
-        "DELAY",
-        "COMB",
-        "MODAL",
-        "PHASER",
-        "FLANGER",
-        "CHORUS",
-        "REVERB",
-        "PIANO ROLL\nNOTE 0 4 C4 1\nNOTE 0 4 E4 1\nNOTE 0 4 G4 1",
-    ] {
+    for label in squigs::catalog::MODULES
+        .iter()
+        .map(|entry| entry.example)
+        .filter(|example| *example != "OUT")
+        .chain(["PIANO ROLL\nNOTE 0 4 C4 1\nNOTE 0 4 E4 1\nNOTE 0 4 G4 1"])
+    {
         project.add(
             squigs::model::Drawing::Rectangle {
                 position: [0.0; 2],
@@ -48,6 +44,7 @@ fn live_feedback_playback_and_restart_neither_allocate_nor_free() {
     }
     let graph = squigs::graph::Graph::from_project(&project);
     let mut engine = squigs::audio::Engine::new(&graph, 44100.0);
+    engine.metering = true;
     ALLOCS.with(|n| n.set(0));
     FREES.with(|n| n.set(0));
     TRACK.with(|v| v.set(true));

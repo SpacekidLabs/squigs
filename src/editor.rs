@@ -2,6 +2,7 @@ mod autosave;
 mod controls;
 mod instruments;
 mod library;
+mod meter;
 mod resonator;
 mod settings;
 use crate::open_files;
@@ -186,6 +187,8 @@ pub struct Editor {
     graph: Graph,
     audio: Option<Audio>,
     audio_error: Option<String>,
+    /// Dropouts seen so far, and when the last one happened.
+    dropouts: (usize, f64),
     /// Output device names, refreshed when the choice is opened.
     devices: Vec<String>,
     playing: bool,
@@ -341,6 +344,7 @@ impl Editor {
             graph,
             audio: None,
             audio_error: None,
+            dropouts: (0, f64::NEG_INFINITY),
             devices: vec![],
             playing: false,
             recording: None,
@@ -1071,6 +1075,19 @@ impl Editor {
                         MUTED,
                     );
                 }
+                if let Some((text, late)) = self.load_text(ctx) {
+                    ui.painter().text(
+                        Pos2::new(rect.right() - 14.0, rect.center().y),
+                        Align2::RIGHT_CENTER,
+                        text,
+                        FontId::proportional(11.0),
+                        if late {
+                            Color32::from_rgb(239, 112, 128)
+                        } else {
+                            MUTED
+                        },
+                    );
+                }
                 drag.on_hover_text(format!(
                     "Squigs · {name}{}",
                     if self.dirty() {
@@ -1329,6 +1346,7 @@ impl Editor {
                 a.restart();
             }
         }
+        self.costs_ui(ui);
         ui.add_space(20.0);
         if ui.button("Keyboard & module guide    F1").clicked() {
             self.help = true;

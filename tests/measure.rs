@@ -1,0 +1,72 @@
+//! Measurements, not checks. Run with
+//! `cargo test --release --test measure -- --ignored --nocapture`.
+use squigs::{
+    audio::Engine,
+    graph::Graph,
+    model::{Drawing, Project, INK},
+};
+use std::time::Instant;
+
+fn nanos_per_sample(graph: &Graph, metering: bool) -> f64 {
+    let mut engine = Engine::new(graph, 48_000.0);
+    engine.metering = metering;
+    (0..7)
+        .map(|_| {
+            let start = Instant::now();
+            for _ in 0..48_000 {
+                std::hint::black_box(engine.sample_stereo(true, true));
+            }
+            start.elapsed().as_nanos() as f64 / 48_000.0
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+#[ignore]
+fn metering_overhead() {
+    for (name, project) in [
+        ("starter", Project::default()),
+        ("planning", Project::planning_board()),
+        ("sequencing", Project::sequencing_board()),
+        ("instruments", Project::instrument_board()),
+    ] {
+        let graph = Graph::from_project(&project);
+        let off = nanos_per_sample(&graph, false);
+        let on = nanos_per_sample(&graph, true);
+        println!(
+            "{name}: {} boxes, {off:.0} ns/sample ({:.2}% at 48 kHz), metered {on:.0} ns",
+            graph.nodes.len(),
+            off * 48e-4
+        );
+    }
+}
+
+/// Cost of one box on its own, above an empty graph.
+#[test]
+#[ignore]
+fn cost_per_module() {
+    let cost = |labels: &[&str]| {
+        let mut project = Project::empty();
+        for label in labels {
+            project.add(
+                Drawing::Rectangle {
+                    position: [0.0; 2],
+                    size: [100.0; 2],
+                    text: (*label).into(),
+                },
+                INK,
+            );
+        }
+        nanos_per_sample(&Graph::from_project(&project), false)
+    };
+    let empty = cost(&[]);
+    for entry in squigs::catalog::MODULES {
+        // Ten copies, so the cost stands out from timer noise.
+        let nanos = (cost(&[entry.example; 10]) - empty) / 10.0;
+        println!(
+            "{:12} {nanos:6.1} ns/sample  {:.3}%",
+            entry.code,
+            nanos * 48e-4
+        );
+    }
+}

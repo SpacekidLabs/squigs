@@ -67,6 +67,7 @@ Type `CURVE`, then drag inside its graph to draw a looping control curve with 25
 - **Autosave:** unsaved work is copied in the background about every two seconds to `~/.squigs/recovery` (less often for sketches with very large files). After a crash or forced quit, the next start offers to recover or discard it. Recovered work has no file until you save it, so your own file is never overwritten without asking.
 - **Recent sketches:** the Projects panel lists the last 12 sketches you opened or saved, latest first. A file that was moved or deleted drops off the list when you click it.
 - **Volume and output:** Settings has a master volume (what you hear; recordings keep full level) and a choice of output device. Both are remembered. If the chosen device is unplugged, Squigs stops and moves to the system default; **Reconnect audio device** returns to it.
+- **CPU meter:** while playing, the title bar shows the share of the available time the sound takes, and a red **Dropout** for a few seconds when a buffer came too late. Settings lists the five costliest boxes; click one to select and center it.
 - **Reopening:** closing the app records the current project in `~/.squigs/last-session.json`. The next launch opens that saved project, with a snapshot fallback if its file has moved. An explicit `--open` path, or a sketch opened from Finder, overrides the remembered project. The normal save/discard prompt still applies.
 
 ## Patching
