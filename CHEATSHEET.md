@@ -58,10 +58,10 @@ Draw a rectangle, put the module name on the first nonblank line, and connect it
 | LPG | A low-pass gate: opening brightens and amplifies the input, then rings down. | Gate 0–1; Cutoff at full opening; Attack / Release time constants; signed Gain. Patch a clock or envelope to Gate. | LOWPASSGATE, LOW PASS GATE |
 | APF | Shift phase without changing steady-state magnitude; mix with dry audio for phase cancellation. | Cutoff 1–20,000 Hz sets the −90° point of a first-order all-pass. Modulate it for moving phase. | ALLPASS, ALLPASSFILTER, ALL PASS |
 | COMB | A tuned feedback delay with damping for resonant strings and metallic echoes. | Time 1 sample–2 s (pitch roughly 1 / Time); signed Feedback; Cutoff damps repeats; Mix 0–1. Feedback is uncapped. | RESONATOR |
-| LPF | Let the lows through; soften the bright edges. | 0–20,000 Hz · Q 0.1–100 | LOWPASS, LOW PASS |
-| HPF | Let the highs through; remove low rumble. | 0–20,000 Hz · Q 0.1–100 | HIGHPASS, HIGH PASS |
-| BPF | Keep a band around the center frequency. | 0–20,000 Hz · Q 0.1–100 | BANDPASS, BAND PASS |
-| NOTCH | Cut a band out of the signal. | 0–20,000 Hz · Q 0.1–100 | BANDSTOP, BAND STOP |
+| LPF | Let the lows through; soften the bright edges. | 0–20,000 Hz · Q 0.1–100 · MODEL CLEAN, LADDER or GRIT; the last two self-oscillate from Q 20 | LOWPASS, LOW PASS |
+| HPF | Let the highs through; remove low rumble. | 0–20,000 Hz · Q 0.1–100 · MODEL CLEAN, LADDER or GRIT; the last two self-oscillate from Q 20 | HIGHPASS, HIGH PASS |
+| BPF | Keep a band around the center frequency. | 0–20,000 Hz · Q 0.1–100 · MODEL CLEAN, LADDER or GRIT; the last two self-oscillate from Q 20 | BANDPASS, BAND PASS |
+| NOTCH | Cut a band out of the signal. | 0–20,000 Hz · Q 0.1–100 · MODEL CLEAN, LADDER or GRIT; the last two self-oscillate from Q 20 | BANDSTOP, BAND STOP |
 
 ### Shaping & effects
 

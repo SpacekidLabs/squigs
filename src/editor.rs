@@ -4607,6 +4607,14 @@ impl Editor {
                                 }
                             });
                         }
+                        if matches!(m.kind, Kind::Lpf | Kind::Hpf | Kind::Bpf | Kind::Notch) && self.parameter_focus.is_none() {
+                            ui.horizontal(|ui| {
+                                ui.label("Model");
+                                for model in squigs::filters::Model::ALL {
+                                    if ui.selectable_label(m.model == model, model.name()).clicked() { parser::set_parameter(text, &["MODEL"], &format!("MODEL {}", model.name())); }
+                                }
+                            }).response.on_hover_text("CLEAN: 12 dB, no colour. LADDER: 24 dB, rounds loud input. GRIT: 12 dB, its resonance distorts. LADDER and GRIT self-oscillate from Q 20.");
+                        }
                         if m.kind == Kind::Tts {
                             ui.label("Text → body: local Fred speech, prepared in the background. Add SAY hello to speak directly. Frequency 120 = original pitch; Speed 1 = original pace. Patch Trigger for one-shot speech: waits for a rising edge, restarts on each pulse, then stops. Reset also restarts. Unpatched: Loop 0 plays once.");
                             ui.label("Numeric → Vowel index: 0 AH · 1 EH · 2 EE · 3 OH · 4 OO. Formant shift, Voicing and Breathiness apply to this vowel mode. These are primitive engines, not editable composite patches.");

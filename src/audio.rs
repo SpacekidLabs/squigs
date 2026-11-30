@@ -402,6 +402,7 @@ struct State {
     phase: f32,
     weights: [f32; 3],
     filter: [f32; 2],
+    colored: crate::filters::Colored,
     delay: Vec<f32>,
     cursor: usize,
     noise: u32,
@@ -438,6 +439,11 @@ impl State {
             },
             weights,
             filter: [0.0; 2],
+            colored: {
+                let mut colored = crate::filters::Colored::default();
+                colored.reset(m.model);
+                colored
+            },
             delay: match m.kind {
                 Kind::Delay | Kind::Comb => vec![0.0; (rate * 4.0) as usize + 2],
                 Kind::LineFilter => vec![0.0; 2 * crate::response::TAPS],
@@ -654,6 +660,7 @@ impl Engine {
             s.weights = [0.0; 3];
             s.weights[m.wave as usize] = 1.0;
             s.filter = [0.0; 2];
+            s.colored.reset(m.model);
             s.delay.fill(0.0);
             s.cursor = 0;
             s.noise = (voice.id as u32)
@@ -1189,20 +1196,30 @@ impl Engine {
                 Kind::Vca => input * m.amplitude,
                 Kind::Lpf | Kind::Hpf | Kind::Bpf | Kind::Notch => {
                     // Topology-preserving state-variable filter; bounded Q and cutoff.
-                    let cutoff = m.cutoff.clamp(0.0, self.rate * 0.45);
-                    let g = (PI * cutoff / self.rate).tan();
-                    let damping = 1.0 / m.resonance;
-                    let a1 = 1.0 / (1.0 + g * (g + damping));
-                    let v1 = a1 * (s.filter[0] + g * (input - s.filter[1]));
-                    let v2 = s.filter[1] + g * v1;
-                    s.filter[0] = finite(2.0 * v1 - s.filter[0]);
-                    s.filter[1] = finite(2.0 * v2 - s.filter[1]);
-                    match v.target.kind {
-                        Kind::Lpf => v2,
-                        Kind::Bpf => damping * v1,
-                        Kind::Notch => input - damping * v1,
-                        _ => input - damping * v1 - v2,
+                    let changed = s.colored.choose(v.target.model, input, m.resonance);
+                    if changed {
+                        s.filter = [0.0, finite(input)];
                     }
+                    let x = if v.target.model != crate::filters::Model::Clean {
+                        s.colored
+                            .process(input, v.target.kind, m.cutoff, m.resonance, self.rate)
+                    } else {
+                        let cutoff = m.cutoff.clamp(0.0, self.rate * 0.45);
+                        let g = (PI * cutoff / self.rate).tan();
+                        let damping = 1.0 / m.resonance;
+                        let a1 = 1.0 / (1.0 + g * (g + damping));
+                        let v1 = a1 * (s.filter[0] + g * (input - s.filter[1]));
+                        let v2 = s.filter[1] + g * v1;
+                        s.filter[0] = finite(2.0 * v1 - s.filter[0]);
+                        s.filter[1] = finite(2.0 * v2 - s.filter[1]);
+                        match v.target.kind {
+                            Kind::Lpf => v2,
+                            Kind::Bpf => damping * v1,
+                            Kind::Notch => input - damping * v1,
+                            _ => input - damping * v1 - v2,
+                        }
+                    };
+                    s.colored.join(x, changed, self.rate)
                 }
                 Kind::Delay | Kind::Comb => {
                     let time = m.time;

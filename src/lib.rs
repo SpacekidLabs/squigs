@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod drawn;
 pub mod drums;
 pub mod fft;
+pub mod filters;
 pub mod graph;
 pub mod limiter;
 pub mod lines;

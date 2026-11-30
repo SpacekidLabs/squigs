@@ -375,7 +375,7 @@ pub const MODULES: &[Entry] = &[
         category: "Filters",
         description: "Let the lows through; soften the bright edges.",
         example: "LPF\n800 Hz\nQ 0.7",
-        parameters: "0–20,000 Hz · Q 0.1–100",
+        parameters: "0–20,000 Hz · Q 0.1–100 · MODEL CLEAN, LADDER or GRIT; the last two self-oscillate from Q 20",
         aliases: "LOWPASS, LOW PASS",
     },
     Entry {
@@ -384,7 +384,7 @@ pub const MODULES: &[Entry] = &[
         category: "Filters",
         description: "Let the highs through; remove low rumble.",
         example: "HPF\n400 Hz\nQ 0.7",
-        parameters: "0–20,000 Hz · Q 0.1–100",
+        parameters: "0–20,000 Hz · Q 0.1–100 · MODEL CLEAN, LADDER or GRIT; the last two self-oscillate from Q 20",
         aliases: "HIGHPASS, HIGH PASS",
     },
     Entry {
@@ -393,7 +393,7 @@ pub const MODULES: &[Entry] = &[
         category: "Filters",
         description: "Keep a band around the center frequency.",
         example: "BPF\n1200 Hz\nQ 2",
-        parameters: "0–20,000 Hz · Q 0.1–100",
+        parameters: "0–20,000 Hz · Q 0.1–100 · MODEL CLEAN, LADDER or GRIT; the last two self-oscillate from Q 20",
         aliases: "BANDPASS, BAND PASS",
     },
     Entry {
@@ -402,7 +402,7 @@ pub const MODULES: &[Entry] = &[
         category: "Filters",
         description: "Cut a band out of the signal.",
         example: "NOTCH\n1000 Hz\nQ 2",
-        parameters: "0–20,000 Hz · Q 0.1–100",
+        parameters: "0–20,000 Hz · Q 0.1–100 · MODEL CLEAN, LADDER or GRIT; the last two self-oscillate from Q 20",
         aliases: "BANDSTOP, BAND STOP",
     },
     Entry {

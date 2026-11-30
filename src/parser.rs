@@ -1138,6 +1138,7 @@ pub struct Module {
     pub bits: f32,
     pub value: f32,
     pub wave: Wave,
+    pub model: crate::filters::Model,
     pub gate: f32,
     pub clock: f32,
     pub reset: f32,
@@ -1310,6 +1311,7 @@ impl Module {
             bits: 6.0,
             value: if kind == Kind::Offset { 0.0 } else { 0.5 },
             wave: Wave::Sine,
+            model: Default::default(),
             gate: if kind == Kind::Granular { 1.0 } else { 0.0 },
             clock: 0.0,
             reset: 0.0,
@@ -1540,6 +1542,12 @@ pub fn parse(text: &str) -> Option<Module> {
         }
         if crate::sequence::parse_pattern_line(&line, &mut m) {
             continue;
+        }
+        if matches!(kind, Kind::Lpf | Kind::Hpf | Kind::Bpf | Kind::Notch) {
+            if let Some(name) = line.strip_prefix("MODEL ") {
+                m.model = crate::filters::Model::parse(name.trim()).unwrap_or_default();
+                continue;
+            }
         }
         match line.as_str() {
             "SINE" | "SIN" => {

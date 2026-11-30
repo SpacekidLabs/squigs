@@ -7,7 +7,7 @@ use Mapping::{Linear, Octaves, Replace};
 use Output::{Gate, Main};
 
 /// A box: text, column and row.
-pub type Block = (&'static str, f32, f32);
+pub type Block<'a> = (&'a str, f32, f32);
 /// A cable: from, output, to, parameter, amount, mapping.
 pub type Wire = (usize, Output, usize, Option<Param>, f32, Mapping);
 
@@ -16,7 +16,7 @@ const ROW: f32 = 215.0;
 
 struct Recipe {
     title: &'static str,
-    blocks: &'static [Block],
+    blocks: &'static [Block<'static>],
     wires: &'static [Wire],
 }
 
@@ -288,7 +288,7 @@ pub fn build(title: &str) -> Option<Project> {
 }
 
 /// A patch of labels on a grid of columns and rows.
-pub fn assemble(blocks: &[Block], wires: &[Wire]) -> Project {
+pub fn assemble(blocks: &[Block<'_>], wires: &[Wire]) -> Project {
     let mut p = Project::empty();
     let ids: Vec<Id> = blocks
         .iter()
