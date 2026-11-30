@@ -104,6 +104,7 @@ pub fn synthesize(text: &str) -> Result<Arc<Prepared>, String> {
         }
         let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
         Ok(Arc::new(Prepared {
+            side: None,
             waveform: vec![],
             key: media::fingerprint(text.as_bytes()),
             content: media::decode_wav(&bytes)?,
@@ -257,6 +258,7 @@ mod tests {
 
     fn pcm() -> Prepared {
         Prepared {
+            side: None,
             waveform: vec![],
             key: 1,
             content: Content::Audio {

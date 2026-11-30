@@ -10,6 +10,8 @@ pub struct Node {
     pub module: Module,
     /// Which copy of a poly voice it belongs to.
     pub copy: Option<usize>,
+    /// It has a left and a right side.
+    pub stereo: bool,
     /// For what hands out notes: where they come from, and to how many copies.
     pub notes: Option<(usize, usize)>,
 }
@@ -27,6 +29,8 @@ pub struct Edge {
     pub conversion: crate::media::Conversion,
     /// It leaves this copy of a poly voice.
     pub copy: Option<usize>,
+    /// It carries both sides. Until the graph is complete: it would.
+    pub stereo: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Graph {
@@ -55,6 +59,7 @@ impl Graph {
                     id: e.id,
                     module,
                     copy: None,
+                    stereo: false,
                     notes: None,
                 });
             }
@@ -214,6 +219,7 @@ impl Graph {
                     mapping: e.mapping,
                     conversion: e.conversion,
                     copy: None,
+                    stereo: e.stereo,
                 });
             }
         }
@@ -223,6 +229,7 @@ impl Graph {
             std::sync::Arc::make_mut(&mut g.nodes[node].module.waves).push(stroke);
         }
         crate::poly::expand(project, &mut g);
+        crate::stereo::spread(&mut g);
         let mut degree = vec![0usize; g.nodes.len()];
         for e in g.edges.iter().filter(|e| !e.feedback) {
             degree[e.to] += 1;
@@ -273,6 +280,9 @@ pub fn interpret_new_connection(project: &mut Project, wire: Id) {
         media::{Conversion, DataType},
         parser::{Kind, Output},
     };
+    if let Some(e) = project.element_mut(wire) {
+        e.stereo = matches!(e.drawing, Drawing::Arrow { .. });
+    }
     if let Some(param) = crate::lines::landing(project, wire) {
         if let Some(e) = project.element_mut(wire) {
             e.amount = 1.0;

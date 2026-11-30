@@ -119,3 +119,40 @@ fn poly_voices_start_steal_and_sleep_without_allocating() {
     assert_eq!(ALLOCS.with(Cell::get), 0, "allocations on audio path");
     assert_eq!(FREES.with(Cell::get), 0, "deallocations on audio path");
 }
+
+#[test]
+fn stereo_boxes_play_swap_and_restart_without_allocating() {
+    use squigs::recipes::{assemble, audio};
+    let labels: Vec<&str> = ["OSC", "PAN\nPAN 0.3"]
+        .into_iter()
+        .chain(
+            squigs::catalog::MODULES
+                .iter()
+                .map(|entry| entry.example)
+                .filter(|e| squigs::stereo::processes(squigs::parser::parse(e).unwrap().kind)),
+        )
+        .chain(["OUT"])
+        .collect();
+    let blocks: Vec<_> = labels.iter().map(|l| (*l, 0.0, 0.0)).collect();
+    let wires: Vec<_> = (1..labels.len()).map(|i| audio(i - 1, i)).collect();
+    let project = assemble(&blocks, &wires);
+    let graph = squigs::graph::Graph::from_project(&project);
+    assert!(graph.nodes.iter().filter(|n| n.stereo).count() > 25);
+    let mut engine = squigs::audio::Engine::new(&graph, 44100.0);
+    let mut next = squigs::audio::Engine::new(&graph, 44100.0);
+    ALLOCS.with(|n| n.set(0));
+    FREES.with(|n| n.set(0));
+    TRACK.with(|v| v.set(true));
+    for _ in 0..22050 {
+        engine.sample(true, false);
+    }
+    next.inherit(&mut engine);
+    for _ in 0..22050 {
+        next.sample(true, false);
+    }
+    next.restart();
+    next.sample(true, false);
+    TRACK.with(|v| v.set(false));
+    assert_eq!(ALLOCS.with(Cell::get), 0, "allocations on audio path");
+    assert_eq!(FREES.with(Cell::get), 0, "deallocations on audio path");
+}

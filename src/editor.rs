@@ -2267,16 +2267,20 @@ impl Editor {
                 if edge.is_some() {
                     self.paint_signal(p, from.attached.map(|id| (id, from.output)), &points);
                 }
-                paint_wire(
-                    p,
-                    &points,
-                    Stroke::new(
-                        if selected { 2.2 } else { 1.35 },
-                        if selected { ACCENT } else { tint },
-                    ),
-                    control,
-                    self.zoom,
+                let stroke = Stroke::new(
+                    if selected { 2.2 } else { 1.35 },
+                    if selected { ACCENT } else { tint },
                 );
+                if edge.is_some_and(|edge| edge.stereo) {
+                    // One line for each side.
+                    for side in [-1.0, 1.0] {
+                        let line = beside(&points, side * 2.4 * self.zoom.sqrt());
+                        paint_wire_line(p, &line, stroke, control, self.zoom);
+                    }
+                    paint_wire_head(p, &points, stroke, self.zoom);
+                } else {
+                    paint_wire(p, &points, stroke, control, self.zoom);
+                }
                 if e.conversion != squigs::media::Conversion::Direct {
                     p.text(
                         points[points.len() / 2] + Vec2::new(0.0, 14.0 * self.zoom),
@@ -4782,6 +4786,11 @@ impl Editor {
                         ui.label("Set another cable to 1 sample to move the cycle boundary. Feedback has no hidden limiter; use GAIN, CLIP or DRIVE in your patch.");
                         }
                     } else { ui.label("Connect both ends to recognized modules to carry a signal."); }
+                    ui.checkbox(&mut e.stereo, "Keep left and right")
+                        .on_hover_text("If what comes in is stereo. Off, the cable carries the middle, as cables of older sketches do.");
+                    if self.graph.edges.iter().any(|edge| edge.id == id && edge.stereo) {
+                        ui.colored_label(color(MINT), "Stereo");
+                    }
                     ui.add(egui::Slider::new(&mut e.bend, -500.0..=500.0).text("Curve"));
                     if ui.button("Reset curve").clicked() { e.bend = 0.0; }
                 }
@@ -5208,7 +5217,7 @@ impl Editor {
                             ui.label("Multiple signal inputs sum. Parameter value = base + sum(source × amount + offset). Frequency and cutoff also offer explicit octave mapping. External modulation runs at audio rate without base-value smoothing.");
                             ui.label("Connect CLOCK, audio, or any other signal to ADSR Gate. Values ≥ 0.5 open it. HOLD Gate captures on rising edges; without a Gate cable HOLD uses its own rate. Any signal may go to OUT, including LFOs and envelopes.");
                             ui.label("Self-loops and nested feedback are supported. z⁻¹ marks a one-sample causal boundary. Choose 1 sample on a different cable to move it. Feedback has no implicit attenuation or saturation. GAIN, DRIVE and CLIP are explicit processing choices; speaker protection happens only after OUT.");
-                            ui.label(egui::RichText::new("Mono prototype · delay memory up to 2 seconds · no zero-delay algebraic loop solver · distortion 4× oversampled").size(11.0).color(MUTED));
+                            ui.label(egui::RichText::new("Delay memory up to 2 seconds · no zero-delay algebraic loop solver · distortion 4× oversampled").size(11.0).color(MUTED));
                         }
                     }
                 });
@@ -5702,9 +5711,20 @@ fn wire_curve(a: Pos2, b: Pos2, bend: f32, self_loop: bool, zoom: f32) -> Vec<Po
         .collect()
 }
 fn paint_wire(p: &egui::Painter, points: &[Pos2], stroke: Stroke, dashed: bool, zoom: f32) {
-    if points.len() < 2 {
-        return;
-    }
+    paint_wire_line(p, points, stroke, dashed, zoom);
+    paint_wire_head(p, points, stroke, zoom);
+}
+/// The line at a distance from one, to its left or, negative, to its right.
+fn beside(points: &[Pos2], distance: f32) -> Vec<Pos2> {
+    (0..points.len())
+        .map(|i| {
+            let along = points[(i + 1).min(points.len() - 1)] - points[i.saturating_sub(1)];
+            let along = along.normalized();
+            points[i] + Vec2::new(-along.y, along.x) * distance
+        })
+        .collect()
+}
+fn paint_wire_line(p: &egui::Painter, points: &[Pos2], stroke: Stroke, dashed: bool, zoom: f32) {
     if dashed {
         let mut traveled = 0.0;
         let dash = 7.0 * zoom.sqrt();
@@ -5736,6 +5756,11 @@ fn paint_wire(p: &egui::Painter, points: &[Pos2], stroke: Stroke, dashed: bool, 
         }
     } else {
         p.add(egui::Shape::line(points.to_vec(), stroke));
+    }
+}
+fn paint_wire_head(p: &egui::Painter, points: &[Pos2], stroke: Stroke, zoom: f32) {
+    if points.len() < 2 {
+        return;
     }
     let b = points[points.len() - 1];
     let a = points[points.len() - 2];
@@ -7044,6 +7069,47 @@ mod tests {
         assert!(e.inspector.is_none());
         e.undo();
         assert_eq!(e.project, before);
+    }
+    #[test]
+    fn stereo_cables_are_drawn_as_two_lines() {
+        fn lines(e: &mut Editor) -> usize {
+            e.sync_graph();
+            let ctx = e.context.clone();
+            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 860.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| e.canvas_ui(ctx));
+            let shapes = output.shapes.iter();
+            shapes
+                .filter(|s| matches!(&s.shape, egui::Shape::Path(p) if !p.closed))
+                .count()
+        }
+        let mut e = editor();
+        e.project = squigs::recipes::assemble(
+            &[
+                ("OSC", 0.0, 0.0),
+                ("PAN", 1.0, 0.0),
+                ("CHORUS", 2.0, 0.0),
+                ("OUT", 3.0, 0.0),
+            ],
+            &[
+                squigs::recipes::audio(0, 1),
+                squigs::recipes::audio(1, 2),
+                squigs::recipes::audio(2, 3),
+            ],
+        );
+        let stereo = lines(&mut e);
+        assert_eq!(e.graph.edges.iter().filter(|edge| edge.stereo).count(), 2);
+        for element in &mut e.project.elements {
+            element.stereo = false;
+        }
+        assert_eq!(stereo, lines(&mut e) + 2);
+        let points = [Pos2::ZERO, Pos2::new(10.0, 0.0), Pos2::new(10.0, 10.0)];
+        for (a, b) in beside(&points, 2.0).iter().zip(beside(&points, -2.0)) {
+            assert!((a.distance(b) - 4.0).abs() < 0.01);
+        }
     }
     #[test]
     fn output_dot_patches_parameter_chips_then_repatches_and_undoes() {

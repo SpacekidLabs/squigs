@@ -324,6 +324,7 @@ pub fn assemble(blocks: &[Block<'_>], wires: &[Wire]) -> Project {
         let e = p.element_mut(wire).unwrap();
         e.amount = *amount;
         e.mapping = *mapping;
+        e.stereo = true;
         if let Some(param) = param {
             let shown = p.element_mut(ids[*to]).unwrap().exposed.as_mut().unwrap();
             if !shown.contains(param) {

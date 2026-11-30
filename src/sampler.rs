@@ -1,4 +1,4 @@
-//! Mono sample instruments. Source decoding is off-thread; playback allocates nothing.
+//! Sample instruments. The engine plays the sides of stereo files one by one. Source decoding is off-thread; playback allocates nothing.
 use crate::{
     media::{Content, Prepared},
     parser::{Kind, Module, Output, OUTPUTS},
@@ -13,6 +13,7 @@ struct Grain {
     duration: u32,
 }
 
+#[derive(Clone)]
 pub struct Player {
     position: f64,
     initialized: bool,
@@ -292,6 +293,7 @@ mod tests {
             content: Content::Audio { samples, rate },
             notice: None,
             waveform: vec![],
+            side: None,
         }
     }
     #[test]

@@ -127,6 +127,10 @@ pub struct Prepared {
     pub content: Content,
     pub notice: Option<String>,
     pub waveform: Vec<[f32; 2]>,
+    /// Of a stereo file, half the difference between left and right, as audio of its
+    /// own. The content is their mean, so left is the sum of both and right their
+    /// difference, and mono is what it always was.
+    pub side: Option<Box<Prepared>>,
 }
 impl PartialEq for Prepared {
     fn eq(&self, other: &Self) -> bool {
@@ -250,13 +254,31 @@ impl Asset {
     }
     pub fn prepare(&mut self) {
         let key = fingerprint(&self.bytes);
-        let decoded = decode(&self.bytes, &self.name);
+        let mut side = None;
+        let decoded = decode(&self.bytes, &self.name, &mut side);
         let (content, notice) = match decoded {
             Ok(c) => (c, None),
             Err(e) => (
                 Content::Bytes(self.bytes.clone()),
                 Some(format!("{e} Showing raw bytes.")),
             ),
+        };
+        let side = match &content {
+            Content::Audio { samples, rate } => side
+                .filter(|s| s.len() == samples.len() && s.iter().any(|v| *v != 0.0))
+                .map(|samples| {
+                    Box::new(Prepared {
+                        key,
+                        content: Content::Audio {
+                            samples,
+                            rate: *rate,
+                        },
+                        notice: None,
+                        waveform: vec![],
+                        side: None,
+                    })
+                }),
+            _ => None,
         };
         let waveform = if let Content::Audio { samples, .. } = &content {
             samples
@@ -275,11 +297,13 @@ impl Asset {
             key,
             content,
             notice,
+            side,
         }));
     }
 }
 pub fn text_data(text: &str) -> Arc<Prepared> {
     Arc::new(Prepared {
+        side: None,
         waveform: vec![],
         key: fingerprint(text.as_bytes()),
         content: Content::Text {
@@ -289,7 +313,7 @@ pub fn text_data(text: &str) -> Arc<Prepared> {
         notice: None,
     })
 }
-fn decode(bytes: &[u8], name: &str) -> Result<Content, String> {
+fn decode(bytes: &[u8], name: &str, side: &mut Option<Vec<f32>>) -> Result<Content, String> {
     let extension = Path::new(name)
         .extension()
         .and_then(|v| v.to_str())
@@ -300,10 +324,10 @@ fn decode(bytes: &[u8], name: &str) -> Result<Content, String> {
     ]
     .contains(&extension.as_str())
     {
-        return decode_audio(bytes, &extension);
+        return decode_audio(bytes, &extension, side);
     }
     if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
-        return decode_wav(bytes);
+        return decode_wav_sides(bytes, side);
     }
     if image::guess_format(bytes).is_ok() {
         let mut reader = image::ImageReader::new(Cursor::new(bytes))
@@ -337,7 +361,24 @@ fn decode(bytes: &[u8], name: &str) -> Result<Content, String> {
     }
     Err("No specialized decoder for this file (video/MIDI are not decoded yet).".into())
 }
+/// Half the difference of two channels; nothing for any other number.
+fn difference(frames: &[f32], channels: usize, side: &mut Option<Vec<f32>>) {
+    if channels == 2 {
+        side.get_or_insert_with(Vec::new)
+            .extend(frames.chunks_exact(2).map(|frame| {
+                let v = (frame[0] - frame[1]) * 0.5;
+                if v.is_finite() {
+                    v
+                } else {
+                    0.0
+                }
+            }));
+    }
+}
 pub fn decode_wav(bytes: &[u8]) -> Result<Content, String> {
+    decode_wav_sides(bytes, &mut None)
+}
+fn decode_wav_sides(bytes: &[u8], side: &mut Option<Vec<f32>>) -> Result<Content, String> {
     let reader = hound::WavReader::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
     let spec = reader.spec();
     if spec.channels == 0 || spec.sample_rate == 0 || reader.len() as usize > MAX_SAMPLES {
@@ -356,6 +397,7 @@ pub fn decode_wav(bytes: &[u8]) -> Result<Content, String> {
             .collect()
     };
     let raw = raw?;
+    difference(&raw, spec.channels as usize, side);
     let samples = raw
         .chunks_exact(spec.channels as usize)
         .map(|frame| {
@@ -373,7 +415,11 @@ pub fn decode_wav(bytes: &[u8]) -> Result<Content, String> {
     })
 }
 
-fn decode_audio(bytes: &[u8], extension: &str) -> Result<Content, String> {
+fn decode_audio(
+    bytes: &[u8],
+    extension: &str,
+    side: &mut Option<Vec<f32>>,
+) -> Result<Content, String> {
     use symphonia::core::{audio::SampleBuffer, errors::Error, io::MediaSourceStream, probe::Hint};
     let stream = MediaSourceStream::new(Box::new(Cursor::new(bytes.to_vec())), Default::default());
     let mut hint = Hint::new();
@@ -416,6 +462,7 @@ fn decode_audio(bytes: &[u8], extension: &str) -> Result<Content, String> {
                 "Audio exceeds 32 million mono frames (about 12 minutes at 44.1 kHz).".into(),
             );
         }
+        difference(buffer.samples(), channels, side);
         samples.extend(buffer.samples().chunks_exact(channels).map(|frame| {
             let value = frame.iter().sum::<f32>() / channels as f32;
             if value.is_finite() {
@@ -434,7 +481,7 @@ fn decode_audio(bytes: &[u8], extension: &str) -> Result<Content, String> {
     })
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Playback {
     position: f64,
     trigger: bool,
@@ -536,6 +583,7 @@ mod playback_tests {
             },
             notice: None,
             waveform: vec![],
+            side: None,
         };
         let mut m = Module::new(Kind::AudioFile);
         m.looping = 0.0;
@@ -663,6 +711,7 @@ mod tests {
     #[test]
     fn pixels_have_deterministic_rgb_and_brightness() {
         let d = Prepared {
+            side: None,
             waveform: vec![],
             key: 0,
             content: Content::Image {

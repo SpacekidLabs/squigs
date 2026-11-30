@@ -97,6 +97,10 @@ pub struct Element {
     /// Makes the box a frame around others.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<crate::frames::Frame>,
+    /// A cable that carries both sides of what has two. Cables of older files carry
+    /// their mean, as they did then.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stereo: bool,
     pub drawing: Drawing,
 }
 
@@ -741,6 +745,7 @@ impl Project {
             line: None,
             midi: None,
             group: None,
+            stereo: false,
             drawing,
         });
         id

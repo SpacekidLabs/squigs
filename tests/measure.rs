@@ -124,3 +124,20 @@ fn poly_cost() {
         }
     }
 }
+
+/// What keeping both sides costs.
+#[test]
+#[ignore]
+fn stereo_cost() {
+    use squigs::recipes::{assemble, audio};
+    for label in ["REVERB", "DELAY", "CHORUS", "LPF", "DRIVE", "COMPRESSOR"] {
+        let blocks = ["SAW", "PAN", label, "OUT"].map(|l| (l, 0.0, 0.0));
+        let mut project = assemble(&blocks, &[audio(0, 1), audio(1, 2), audio(2, 3)]);
+        let stereo = nanos_per_sample(&Graph::from_project(&project), false);
+        for e in &mut project.elements {
+            e.stereo = false;
+        }
+        let mono = nanos_per_sample(&Graph::from_project(&project), false);
+        println!("{label}: mono {mono:.0}, stereo {stereo:.0} ns/sample");
+    }
+}

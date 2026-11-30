@@ -523,6 +523,9 @@ struct Voice {
     monitor_tick: usize,
     table: Table,
     copy: Option<usize>,
+    stereo: bool,
+    /// The right side of a processor that is fed stereo; `state` is the left one then.
+    right: Option<Box<State>>,
     /// Where a Player's notes come from, and its copies.
     notes: Option<(usize, std::ops::Range<usize>)>,
     /// Outputs with a cable, and their peaks since they were last published.
@@ -532,12 +535,16 @@ pub struct Engine {
     frames: Vec<Option<Box<crate::live_media::Frame>>>,
     seeds: Vec<Option<Box<crate::live_media::Frame>>>,
     voices: Vec<Voice>,
-    panners: Vec<bool>,
     order: Vec<usize>,
     copies: Vec<crate::poly::CopyOf>,
     /// Which nodes are piano rolls.
     rolls: Vec<bool>,
+    /// Has stereo boxes or poly voices.
+    wide: bool,
     playing_copies: Vec<crate::poly::Playing>,
+    /// Left and right of stereo boxes. Empty without any.
+    sides: Vec<[f32; 2]>,
+    previous_sides: Vec<[f32; 2]>,
     values: Vec<f32>,
     previous: Vec<f32>,
     auxiliary: Vec<[f32; OUTPUTS]>,
@@ -578,6 +585,9 @@ impl Engine {
                 monitor_tick: 0,
                 table: Table::prepare(&n.module, rate),
                 copy: n.copy,
+                stereo: n.stereo,
+                right: (n.stereo && crate::stereo::processes(n.module.kind))
+                    .then(|| Box::new(State::new(&n.module, rate, n.id))),
                 notes: n.notes.map(|(source, count)| {
                     let first = graph.copies.iter().position(|c| c.player == i).unwrap_or(0);
                     (source, first..first + count)
@@ -626,13 +636,9 @@ impl Engine {
                     }
                 })
                 .collect(),
-            panners: graph
-                .nodes
-                .iter()
-                .map(|n| n.module.kind == Kind::Pan)
-                .collect(),
             voices,
             order: graph.order.clone(),
+            wide: !graph.copies.is_empty() || graph.nodes.iter().any(|n| n.stereo),
             copies: graph.copies.clone(),
             rolls: graph
                 .nodes
@@ -640,6 +646,8 @@ impl Engine {
                 .map(|n| n.module.kind == Kind::PianoRoll)
                 .collect(),
             playing_copies: vec![Default::default(); graph.copies.len()],
+            sides: crate::stereo::sides(graph),
+            previous_sides: crate::stereo::sides(graph),
             values: vec![0.0; graph.nodes.len()],
             previous: vec![0.0; graph.nodes.len()],
             auxiliary: vec![[0.0; OUTPUTS]; graph.nodes.len()],
@@ -675,9 +683,17 @@ impl Engine {
                     std::mem::swap(&mut self.frames[i], &mut old.frames[j]);
                 }
                 std::mem::swap(&mut v.state, &mut old.voices[j].state);
-                v.state.rejoin = v.target.data != old.voices[j].target.data
-                    || v.target.waves != old.voices[j].target.waves
-                    || v.target.drawn != old.voices[j].target.drawn;
+                let previous = &mut old.voices[j];
+                if v.right.is_some() && previous.right.is_some() {
+                    std::mem::swap(&mut v.right, &mut previous.right);
+                }
+                let replaced = v.target.data != previous.target.data
+                    || v.target.waves != previous.target.waves
+                    || v.target.drawn != previous.target.drawn;
+                v.state.rejoin = replaced;
+                if let Some(right) = &mut v.right {
+                    right.rejoin = replaced;
+                }
                 if v.target.speech != old.voices[j].target.speech {
                     v.state.speech = crate::speech::Voice::default();
                 }
@@ -687,6 +703,9 @@ impl Engine {
                 }
                 self.values[i] = old.values[j];
                 self.auxiliary[i] = old.auxiliary[j];
+                if let (Some(side), Some(old)) = (self.sides.get_mut(i), old.sides.get(j)) {
+                    *side = *old;
+                }
             }
         }
         for (copy, playing) in self.copies.iter().zip(&mut self.playing_copies) {
@@ -717,64 +736,65 @@ impl Engine {
             }
         }
         for (i, voice) in self.voices.iter_mut().enumerate() {
-            let s = &mut voice.state;
             let m = &voice.target;
-            for &param in m.kind.parameters() {
-                *param.value_mut(&mut s.smooth) = param.value(m);
+            for s in std::iter::once(&mut voice.state).chain(voice.right.as_deref_mut()) {
+                for &param in m.kind.parameters() {
+                    *param.value_mut(&mut s.smooth) = param.value(m);
+                }
+                s.smooth.wave = m.wave;
+                s.phase = if matches!(m.kind, Kind::Random | Kind::Reduce) {
+                    1.0
+                } else {
+                    0.0
+                };
+                s.weights = [0.0; 3];
+                s.weights[m.wave as usize] = 1.0;
+                s.filter = [0.0; 2];
+                s.colored.reset(m.model);
+                s.join = Default::default();
+                s.additive = Default::default();
+                s.rejoin = false;
+                s.delay.fill(0.0);
+                s.cursor = 0;
+                s.noise = crate::poly::seed(voice.id)
+                    .wrapping_mul(747796405)
+                    .wrapping_add(1)
+                    .max(1);
+                s.envelope = 0.0;
+                s.stage = 0;
+                s.gate = false;
+                s.release_step = 0.0;
+                s.held = if m.kind == Kind::Keyboard {
+                    m.note
+                } else if m.kind == Kind::Wavetable {
+                    m.position.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                if let Some(bank) = &mut s.modal {
+                    bank.reset(m);
+                }
+                if let Some(effect) = &mut s.effect {
+                    effect.reset();
+                }
+                if let Some(shaper) = &mut s.shaper {
+                    **shaper = Shaper::default();
+                }
+                if let Some(spectral) = &mut s.spectral {
+                    spectral.reset();
+                }
+                if let Some(unit) = &mut s.unit {
+                    unit.reset(crate::poly::seed(voice.id));
+                }
+                if let (Some(live), Some(seed)) = (&mut s.live, &self.seeds[i]) {
+                    live.reset(seed);
+                }
+                s.sequence =
+                    crate::sequence::Sequencer::seeded(crate::poly::seed(voice.id).wrapping_add(1));
+                s.media = crate::media::Playback::default();
+                s.sampler = crate::sampler::Player::default();
+                s.speech = crate::speech::Voice::default();
             }
-            s.smooth.wave = m.wave;
-            s.phase = if matches!(m.kind, Kind::Random | Kind::Reduce) {
-                1.0
-            } else {
-                0.0
-            };
-            s.weights = [0.0; 3];
-            s.weights[m.wave as usize] = 1.0;
-            s.filter = [0.0; 2];
-            s.colored.reset(m.model);
-            s.join = Default::default();
-            s.additive = Default::default();
-            s.rejoin = false;
-            s.delay.fill(0.0);
-            s.cursor = 0;
-            s.noise = crate::poly::seed(voice.id)
-                .wrapping_mul(747796405)
-                .wrapping_add(1)
-                .max(1);
-            s.envelope = 0.0;
-            s.stage = 0;
-            s.gate = false;
-            s.release_step = 0.0;
-            s.held = if m.kind == Kind::Keyboard {
-                m.note
-            } else if m.kind == Kind::Wavetable {
-                m.position.clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            if let Some(bank) = &mut s.modal {
-                bank.reset(m);
-            }
-            if let Some(effect) = &mut s.effect {
-                effect.reset();
-            }
-            if let Some(shaper) = &mut s.shaper {
-                **shaper = Shaper::default();
-            }
-            if let Some(spectral) = &mut s.spectral {
-                spectral.reset();
-            }
-            if let Some(unit) = &mut s.unit {
-                unit.reset(crate::poly::seed(voice.id));
-            }
-            if let (Some(live), Some(seed)) = (&mut s.live, &self.seeds[i]) {
-                live.reset(seed);
-            }
-            s.sequence =
-                crate::sequence::Sequencer::seeded(crate::poly::seed(voice.id).wrapping_add(1));
-            s.media = crate::media::Playback::default();
-            s.sampler = crate::sampler::Player::default();
-            s.speech = crate::speech::Voice::default();
             voice.monitor_tick = 0;
             voice.monitor.keyboard.store(0, Ordering::Relaxed);
             voice.monitor.hold(std::iter::empty());
@@ -784,6 +804,8 @@ impl Engine {
             }
         }
         self.playing_copies.fill(Default::default());
+        self.sides.fill([0.0; 2]);
+        self.previous_sides.fill([0.0; 2]);
         self.values.fill(0.0);
         self.previous.fill(0.0);
         self.auxiliary.fill([0.0; OUTPUTS]);
@@ -832,795 +854,868 @@ impl Engine {
             .and_then(|i| self.frames[i].as_deref())
     }
     pub fn sample_stereo(&mut self, playing: bool, gate: bool) -> [f32; 2] {
+        if self.wide {
+            self.run::<true>(playing, gate)
+        } else {
+            self.run::<false>(playing, gate)
+        }
+    }
+    /// Without stereo boxes and poly voices, not even the questions about them are asked.
+    fn run<const WIDE: bool>(&mut self, playing: bool, gate: bool) -> [f32; 2] {
         let mut output = [0.0; 2];
         self.previous.copy_from_slice(&self.values);
         self.previous_auxiliary.copy_from_slice(&self.auxiliary);
+        if WIDE {
+            self.previous_sides.copy_from_slice(&self.sides);
+        }
         // A prime interval, so it can't stay in step with a pattern or block size.
         // One clock read per box on 1 of 101 samples; no system call on macOS.
         self.meter_tick = (self.meter_tick + 1) % METER_EVERY;
         let mut mark = (self.metering && self.meter_tick == 0).then(std::time::Instant::now);
         for &i in &self.order {
-            let signal = |edge: &crate::graph::Edge| {
-                let raw = if edge.output == Output::Main {
-                    if edge.feedback {
-                        self.previous[edge.from]
-                    } else {
-                        self.values[edge.from]
-                    }
-                } else if edge.feedback {
-                    self.previous_auxiliary[edge.from][edge.output as usize]
-                } else {
-                    self.auxiliary[edge.from][edge.output as usize]
-                };
-                if matches!(
-                    edge.conversion,
-                    crate::media::Conversion::Speech | crate::media::Conversion::Media
-                ) {
-                    0.0
-                } else {
-                    let value = edge.conversion.apply(raw) * edge.gain + edge.offset;
-                    match edge.copy {
-                        Some(copy) => value * self.playing_copies[copy].gain,
-                        None => value,
-                    }
-                }
-            };
-            let copy = self.voices[i].copy;
-            if copy.is_some_and(|c| self.playing_copies[c].asleep) {
+            let copy = if WIDE { self.voices[i].copy } else { None };
+            if WIDE && copy.is_some_and(|c| self.playing_copies[c].asleep) {
                 continue;
             }
             // What a Player hears: its source's outputs and the keys held there.
-            let mut heard_ports = [0.0; OUTPUTS];
-            let mut source = None;
-            if let Some((from, _)) = &self.voices[i].notes {
-                heard_ports = self.auxiliary[*from];
-                source = Some(self.voices[*from].monitor.clone());
-            }
-            let v = &mut self.voices[i];
-            let input: f32 = v.inputs.iter().map(&signal).sum();
-            let s = &mut v.state;
-            let k = self.smoothing;
-            if copy.is_some_and(|c| self.playing_copies[c].woken) {
-                for &param in v.target.kind.parameters() {
-                    *param.value_mut(&mut s.smooth) = param.value(&v.target);
-                }
-            }
-            macro_rules! smooth { ($($p:ident),*) => { $(s.smooth.$p += k * (v.target.$p - s.smooth.$p);)* }; }
-            smooth!(
-                frame_rate,
-                shift_x,
-                shift_y,
-                rotate,
-                brightness,
-                material,
-                contrast,
-                char_shift,
-                scroll,
-                scramble,
-                depth,
-                frequency,
-                amplitude,
-                cutoff,
-                resonance,
-                time,
-                feedback,
-                mix,
-                attack,
-                decay,
-                sustain,
-                release,
-                drive,
-                threshold,
-                bits,
-                value,
-                gate,
-                width,
-                ratio,
-                swing,
-                operand,
-                select,
-                root,
-                input_c,
-                input_d,
-                level_a,
-                level_b,
-                level_c,
-                level_d,
-                speed,
-                y,
-                formant,
-                voicing,
-                breathiness,
-                pan,
-                semitones,
-                left_input,
-                right_input,
-                end_position,
-                grain_size,
-                density,
-                spread
-            );
-            // Base edits are smoothed. External signals are applied every sample,
-            // independently per parameter, with no source classification or CV remapping.
-            let mut m = s.smooth.clone();
-            m.modes = v.target.modes;
-            m.pattern = v.target.pattern.clone();
-            m.step_rows = v.target.step_rows.clone();
-            m.roll = v.target.roll.clone();
-            m.note = v.target.note;
-            m.velocity = v.target.velocity;
-            m.looping = v.target.looping;
-            m.phoneme = v.target.phoneme;
-            m.trigger = v.target.trigger;
-            m.freeze = v.target.freeze;
-            // Event and address inputs must not slew across thresholds or integer positions.
-            m.clock = v.target.clock;
-            m.reset = v.target.reset;
-            m.position = v.target.position;
-            m.direction = v.target.direction;
-            m.length = v.target.length;
-            for edge in &v.mods {
-                if edge.mapping == crate::model::Mapping::Replace {
-                    *edge.parameter.unwrap().value_mut(&mut m) = 0.0;
-                }
-            }
-            let mut octave_frequency = 0.0f32;
-            let mut octave_cutoff = 0.0f32;
-            for edge in &v.mods {
-                let parameter = edge.parameter.unwrap();
-                let value = signal(edge);
-                if edge.mapping == crate::model::Mapping::Octaves {
-                    match parameter {
-                        crate::parser::Param::Frequency => octave_frequency += value,
-                        crate::parser::Param::Cutoff => octave_cutoff += value,
-                        _ => {}
-                    }
-                } else {
-                    *parameter.value_mut(&mut m) += value;
-                }
-            }
-            m.frequency *= 2.0f32.powf(octave_frequency.clamp(-32.0, 32.0));
-            m.cutoff *= 2.0f32.powf(octave_cutoff.clamp(-32.0, 32.0));
-            m.resonance = m.resonance.clamp(0.1, 100.0);
-            if m.kind == Kind::Clip {
-                m.threshold = m.threshold.abs().max(0.0001);
-            }
-            m.bits = m.bits.clamp(1.0, 24.0);
-            m.mix = m.mix.clamp(0.0, 1.0);
-            m.sustain = m.sustain.clamp(0.0, 1.0);
-            m.attack = m.attack.max(1.0 / self.rate);
-            m.decay = m.decay.max(1.0 / self.rate);
-            m.release = m.release.max(1.0 / self.rate);
-            m.time = m.time.clamp(1.0 / self.rate, m.longest_time());
-            let patched_gate = v
-                .mods
-                .iter()
-                .any(|e| e.parameter == Some(crate::parser::Param::Gate));
-            let gate = if patched_gate {
-                m.gate >= 0.5
+            let source = if WIDE {
+                self.voices[i]
+                    .notes
+                    .as_ref()
+                    .map(|(from, _)| (self.auxiliary[*from], self.voices[*from].monitor.clone()))
             } else {
-                gate || m.gate >= 0.5
+                None
             };
-
-            let mut ports = [0.0; OUTPUTS];
-            let value = match v.target.kind {
-                Kind::Modal => s
-                    .modal
-                    .as_mut()
-                    .expect("resonator prepared with voice")
-                    .process(input, &m, self.rate),
-                Kind::Phaser | Kind::Flanger | Kind::Chorus | Kind::Reverb => s
-                    .effect
-                    .as_mut()
-                    .expect("effect prepared with voice")
-                    .process(input, &m, self.rate),
-                Kind::Keyboard => {
-                    let packed = v.monitor.keyboard.load(Ordering::Relaxed);
-                    let pressed = packed & 255 != 0;
-                    let note = if pressed {
-                        ((packed & 255) - 1) as f32
-                    } else {
-                        m.note.clamp(0.0, 127.0)
-                    };
-                    let high = playing && (pressed || m.gate >= 0.5);
-                    let changed = s.held != note;
-                    if high {
-                        s.held = note;
-                    }
-                    ports[Output::Gate as usize] = high as u8 as f32;
-                    ports[Output::Trigger as usize] = (high && (!s.gate || changed)) as u8 as f32;
-                    ports[Output::Velocity as usize] = if high {
-                        if pressed {
-                            ((packed >> 8) & 127) as f32 / 127.0
+            let channels = if WIDE {
+                1 + self.voices[i].right.is_some() as usize
+            } else {
+                1
+            };
+            for channel in 0..channels {
+                let signal = |edge: &crate::graph::Edge| {
+                    let raw = if WIDE && edge.stereo {
+                        if edge.feedback {
+                            self.previous_sides[edge.from][channel]
                         } else {
-                            m.velocity.clamp(0.0, 1.0)
+                            self.sides[edge.from][channel]
                         }
-                    } else {
-                        0.0
-                    };
-                    ports[Output::Raw as usize] = s.held;
-                    s.gate = high;
-                    crate::sequence::hz(s.held)
-                }
-                Kind::Pan => {
-                    let stereo = crate::instruments::pan(input * m.amplitude, m.pan);
-                    ports[Output::Left as usize] = stereo[0];
-                    ports[Output::Right as usize] = stereo[1];
-                    (stereo[0] + stereo[1]) * 0.5
-                }
-                Kind::Transpose => input * 2.0f32.powf(m.semitones.clamp(-96.0, 96.0) / 12.0),
-                Kind::Compressor => {
-                    let peak = input.abs();
-                    let time = if peak > s.envelope {
-                        m.attack
-                    } else {
-                        m.release
-                    };
-                    s.envelope += (1.0 - (-1.0 / (self.rate * time)).exp()) * (peak - s.envelope);
-                    let threshold = m.threshold.clamp(0.001, 1.0);
-                    let gain = if s.envelope > threshold {
-                        (s.envelope / threshold).powf(1.0 / m.ratio.clamp(1.0, 64.0) - 1.0)
-                    } else {
-                        1.0
-                    };
-                    ports[Output::Envelope as usize] = gain;
-                    input * gain * m.amplitude
-                }
-                Kind::Out => {
-                    let mut frame = [m.left_input, m.right_input];
-                    for edge in &v.inputs {
-                        if self.panners[edge.from]
-                            && edge.output == Output::Main
-                            && edge.conversion == crate::media::Conversion::Direct
-                        {
-                            let ports = if edge.feedback {
-                                &self.previous_auxiliary[edge.from]
-                            } else {
-                                &self.auxiliary[edge.from]
-                            };
-                            frame[0] += ports[Output::Left as usize] * edge.gain + edge.offset;
-                            frame[1] += ports[Output::Right as usize] * edge.gain + edge.offset;
+                    } else if edge.output == Output::Main {
+                        if edge.feedback {
+                            self.previous[edge.from]
                         } else {
-                            let mono = signal(edge);
-                            frame[0] += mono;
-                            frame[1] += mono;
+                            self.values[edge.from]
                         }
-                    }
-                    output[0] += frame[0] * m.amplitude;
-                    output[1] += frame[1] * m.amplitude;
-                    (frame[0] + frame[1]) * 0.5 * m.amplitude
-                }
-                Kind::Sampler | Kind::Granular => {
-                    if let Some(data) = &v.target.data {
-                        ports = s.sampler.process(
-                            data,
-                            &m,
-                            self.rate,
-                            playing,
-                            v.mods.iter().any(|e| e.parameter == Some(Param::Trigger)),
-                        );
-                        ports[0]
+                    } else if edge.feedback {
+                        self.previous_auxiliary[edge.from][edge.output as usize]
                     } else {
-                        0.0
-                    }
-                }
-                Kind::Picture | Kind::TextFx => {
-                    let live = s.live.as_mut().expect("prepared live state");
-                    let current = self.frames[i].as_deref().expect("prepared frame");
-                    let seed = self.seeds[i].as_deref().expect("prepared seed");
-                    let incoming = v
-                        .inputs
-                        .iter()
-                        .find(|e| e.conversion == crate::media::Conversion::Media)
-                        .and_then(|e| self.frames[e.from].as_deref())
-                        .unwrap_or(seed);
-                    let changed = live.process(current, incoming, seed, &m, self.rate, playing);
-                    if changed {
-                        std::mem::swap(self.frames[i].as_mut().unwrap(), &mut live.work);
-                    }
-                    let frame = self.frames[i].as_deref().unwrap();
-                    if changed || v.monitor_tick == 0 {
-                        if let Some(queue) = &v.monitor.media {
-                            if queue.is_full() {
-                                queue.pop();
-                            }
-                            let _ = queue.push(frame.clone());
-                        }
-                    }
-                    ports = frame.values(
-                        live.position(
-                            &m,
-                            v.mods.iter().any(|e| e.parameter == Some(Param::Position)),
-                        ),
-                        m.y,
-                        m.amplitude,
-                    );
-                    ports[0]
-                }
-                Kind::AudioFile | Kind::ImageFile | Kind::TextFile | Kind::ByteFile => {
-                    if let Some(data) = &v.target.data {
-                        ports = s.media.process(
-                            data,
-                            &m,
-                            self.rate,
-                            playing,
-                            v.mods.iter().any(|e| e.parameter == Some(Param::Position)),
-                            v.mods.iter().any(|e| e.parameter == Some(Param::Trigger)),
-                        );
-                        ports[0]
-                    } else {
-                        0.0
-                    }
-                }
-                Kind::Tts => {
-                    if v.target.speech.is_empty() && !v.inputs.is_empty() {
-                        m.phoneme += input;
-                    }
-                    let pcm = v.target.speech_pcm.as_deref();
-                    let numeric = v.mods.iter().any(|e| e.parameter == Some(Param::Phoneme))
-                        || v.inputs
-                            .iter()
-                            .any(|e| e.conversion != crate::media::Conversion::Speech);
-                    let value = if v.target.speech.is_empty() && !numeric {
-                        0.0
-                    } else {
-                        s.speech.process(
-                            &m,
-                            pcm,
-                            self.rate,
-                            playing,
-                            v.mods.iter().any(|e| e.parameter == Some(Param::Trigger)),
-                        )
+                        self.auxiliary[edge.from][edge.output as usize]
                     };
-                    if let Some(data) = pcm {
-                        ports[Output::Phase as usize] =
-                            (s.speech.position / data.len().max(1) as f64) as f32;
+                    if matches!(
+                        edge.conversion,
+                        crate::media::Conversion::Speech | crate::media::Conversion::Media
+                    ) {
+                        0.0
+                    } else {
+                        let value = edge.conversion.apply(raw) * edge.gain + edge.offset;
+                        match edge.copy {
+                            Some(copy) if WIDE => value * self.playing_copies[copy].gain,
+                            _ => value,
+                        }
                     }
-                    value
+                };
+                let v = &mut self.voices[i];
+                let input: f32 = v.inputs.iter().map(&signal).sum();
+                let s = match &mut v.right {
+                    Some(right) if WIDE && channel == 1 => right,
+                    _ => &mut v.state,
+                };
+                let k = self.smoothing;
+                if WIDE && copy.is_some_and(|c| self.playing_copies[c].woken) {
+                    for &param in v.target.kind.parameters() {
+                        *param.value_mut(&mut s.smooth) = param.value(&v.target);
+                    }
                 }
-                Kind::Convert => {
-                    let interpretation =
-                        crate::media::Conversion::ALL[(m.select.round() as usize).min(4)];
-                    interpretation.apply(input) * m.amplitude
+                macro_rules! smooth { ($($p:ident),*) => { $(s.smooth.$p += k * (v.target.$p - s.smooth.$p);)* }; }
+                smooth!(
+                    frame_rate,
+                    shift_x,
+                    shift_y,
+                    rotate,
+                    brightness,
+                    material,
+                    contrast,
+                    char_shift,
+                    scroll,
+                    scramble,
+                    depth,
+                    frequency,
+                    amplitude,
+                    cutoff,
+                    resonance,
+                    time,
+                    feedback,
+                    mix,
+                    attack,
+                    decay,
+                    sustain,
+                    release,
+                    drive,
+                    threshold,
+                    bits,
+                    value,
+                    gate,
+                    width,
+                    ratio,
+                    swing,
+                    operand,
+                    select,
+                    root,
+                    input_c,
+                    input_d,
+                    level_a,
+                    level_b,
+                    level_c,
+                    level_d,
+                    speed,
+                    y,
+                    formant,
+                    voicing,
+                    breathiness,
+                    pan,
+                    semitones,
+                    left_input,
+                    right_input,
+                    end_position,
+                    grain_size,
+                    density,
+                    spread
+                );
+                // Base edits are smoothed. External signals are applied every sample,
+                // independently per parameter, with no source classification or CV remapping.
+                let mut m = s.smooth.clone();
+                m.modes = v.target.modes;
+                m.pattern = v.target.pattern.clone();
+                m.step_rows = v.target.step_rows.clone();
+                m.roll = v.target.roll.clone();
+                m.note = v.target.note;
+                m.velocity = v.target.velocity;
+                m.looping = v.target.looping;
+                m.phoneme = v.target.phoneme;
+                m.trigger = v.target.trigger;
+                m.freeze = v.target.freeze;
+                // Event and address inputs must not slew across thresholds or integer positions.
+                m.clock = v.target.clock;
+                m.reset = v.target.reset;
+                m.position = v.target.position;
+                m.direction = v.target.direction;
+                m.length = v.target.length;
+                for edge in &v.mods {
+                    if edge.mapping == crate::model::Mapping::Replace {
+                        *edge.parameter.unwrap().value_mut(&mut m) = 0.0;
+                    }
                 }
+                let mut octave_frequency = 0.0f32;
+                let mut octave_cutoff = 0.0f32;
+                for edge in &v.mods {
+                    let parameter = edge.parameter.unwrap();
+                    let value = signal(edge);
+                    if edge.mapping == crate::model::Mapping::Octaves {
+                        match parameter {
+                            crate::parser::Param::Frequency => octave_frequency += value,
+                            crate::parser::Param::Cutoff => octave_cutoff += value,
+                            _ => {}
+                        }
+                    } else {
+                        *parameter.value_mut(&mut m) += value;
+                    }
+                }
+                m.frequency *= 2.0f32.powf(octave_frequency.clamp(-32.0, 32.0));
+                m.cutoff *= 2.0f32.powf(octave_cutoff.clamp(-32.0, 32.0));
+                m.resonance = m.resonance.clamp(0.1, 100.0);
+                if m.kind == Kind::Clip {
+                    m.threshold = m.threshold.abs().max(0.0001);
+                }
+                m.bits = m.bits.clamp(1.0, 24.0);
+                m.mix = m.mix.clamp(0.0, 1.0);
+                m.sustain = m.sustain.clamp(0.0, 1.0);
+                m.attack = m.attack.max(1.0 / self.rate);
+                m.decay = m.decay.max(1.0 / self.rate);
+                m.release = m.release.max(1.0 / self.rate);
+                m.time = m.time.clamp(1.0 / self.rate, m.longest_time());
+                let patched_gate = v
+                    .mods
+                    .iter()
+                    .any(|e| e.parameter == Some(crate::parser::Param::Gate));
+                let gate = if patched_gate {
+                    m.gate >= 0.5
+                } else {
+                    gate || m.gate >= 0.5
+                };
 
-                Kind::Osc | Kind::Lfo => {
-                    let freq = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45);
-                    let dt = freq / self.rate;
-                    let p = s.phase;
-                    let waves = [
-                        (p * TAU).sin(),
-                        2.0 * p - 1.0 - poly_blep(p, dt.abs()),
-                        (if p < 0.5 { 1.0 } else { -1.0 }) + poly_blep(p, dt.abs())
-                            - poly_blep((p + 0.5) % 1.0, dt.abs()),
-                    ];
-                    let mut x = 0.0;
-                    for (w, &sample) in waves.iter().enumerate() {
-                        s.weights[w] +=
-                            k * ((v.target.wave as usize == w) as u8 as f32 - s.weights[w]);
-                        x += sample * s.weights[w];
-                    }
-                    s.phase = (p + dt).rem_euclid(1.0);
-                    x * m.amplitude
-                }
-                Kind::Kick
-                | Kind::Snare
-                | Kind::Hat
-                | Kind::Synth
-                | Kind::ColorNoise
-                | Kind::Dust
-                | Kind::Crackle
-                | Kind::Logistic
-                | Kind::Lorenz
-                | Kind::Gendy
-                | Kind::Struck
-                | Kind::Plucked
-                | Kind::Bowed
-                | Kind::Blown => {
-                    m.gate = gate as u8 as f32;
-                    m.wave = v.target.wave;
-                    s.unit
+                let mut ports = [0.0; OUTPUTS];
+                // Of a source with two sides.
+                let mut sides = [0.0; 2];
+                let value = match v.target.kind {
+                    Kind::Modal => s
+                        .modal
                         .as_mut()
-                        .expect("unit prepared with voice")
-                        .process(input, &m, self.rate, &mut ports)
-                }
-                Kind::Wavetable => {
-                    let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
-                    // Half a millisecond takes the edge off a jump and lets audio through.
-                    let position = finite(m.position).clamp(0.0, 1.0);
-                    s.held += (position - s.held) * (1.0 - (-1.0 / (0.0005 * self.rate)).exp());
-                    let x = match &v.table {
-                        Table::Waves(waves) => {
-                            let at = s.held * (waves.len() - 1) as f32;
-                            let i = (at as usize).min(waves.len() - 1);
-                            let next = (i + 1).min(waves.len() - 1);
-                            let a = waves[i].read(s.phase, dt);
-                            let b = waves[next].read(s.phase, dt);
-                            a + (b - a) * (at - i as f32)
-                        }
-                        _ => 0.0,
-                    };
-                    s.phase = (s.phase + dt).rem_euclid(1.0);
-                    let x = s.join.process(x, s.rejoin, self.rate);
-                    s.rejoin = false;
-                    x * m.amplitude
-                }
-                Kind::Voices => {
-                    if let (
-                        Some(crate::units::Unit::Voices(player)),
-                        Some((from, range)),
-                        Some(source),
-                    ) = (s.unit.as_deref_mut(), &v.notes, &source)
-                    {
-                        let heard = crate::poly::Heard {
-                            keys: if playing { source.keys() } else { [0; 2] },
-                            velocity: &|note| source.velocity(note),
-                            ports: &heard_ports,
-                            roll: self.rolls[*from],
-                        };
-                        player.process(
-                            &heard,
-                            &mut self.playing_copies[range.clone()],
-                            self.rate,
-                            &mut ports,
-                        );
-                    }
-                    0.0
-                }
-                Kind::LinePartials => {
-                    let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
-                    match &v.table {
-                        Table::Partials(drawn) => {
-                            s.additive.process(drawn, dt, self.rate) * m.amplitude
-                        }
-                        _ => 0.0,
-                    }
-                }
-                Kind::LineWave => {
-                    let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
-                    let value = match &v.table {
-                        Table::Cycle(cycle) => cycle.read(s.phase, dt),
-                        _ => 0.0,
-                    };
-                    s.phase = (s.phase + dt).rem_euclid(1.0);
-                    value * m.amplitude
-                }
-                Kind::LineMotion => {
-                    let triggered = v.mods.iter().any(|e| e.parameter == Some(Param::Trigger));
-                    let high = m.trigger >= 0.5;
-                    let mut restarted = false;
-                    if triggered && high && !s.gate {
-                        s.phase = 0.0;
-                        s.stage = 1;
-                        restarted = true;
-                    } else if !triggered && s.stage == 0 && playing {
-                        s.stage = 1;
-                        restarted = true;
-                    }
-                    s.gate = high;
-                    let shape: &[f32] = match &v.table {
-                        Table::Time(shape) => shape,
-                        _ => &[0.0],
-                    };
-                    if s.stage != 0 {
-                        let value = drawn::read(shape, s.phase);
-                        // A jump, at a retrigger or a loop whose ends differ, fades over
-                        // a few milliseconds instead of clicking.
-                        s.envelope = if restarted || s.stage == 3 {
-                            s.held - value
+                        .expect("resonator prepared with voice")
+                        .process(input, &m, self.rate),
+                    Kind::Phaser | Kind::Flanger | Kind::Chorus | Kind::Reverb => s
+                        .effect
+                        .as_mut()
+                        .expect("effect prepared with voice")
+                        .process(input, &m, self.rate),
+                    Kind::Keyboard => {
+                        let packed = v.monitor.keyboard.load(Ordering::Relaxed);
+                        let pressed = packed & 255 != 0;
+                        let note = if pressed {
+                            ((packed & 255) - 1) as f32
                         } else {
-                            s.envelope * (-1.0 / (0.002 * self.rate)).exp()
+                            m.note.clamp(0.0, 127.0)
                         };
-                        s.held = value + s.envelope;
-                        if s.stage == 3 {
+                        let high = playing && (pressed || m.gate >= 0.5);
+                        let changed = s.held != note;
+                        if high {
+                            s.held = note;
+                        }
+                        ports[Output::Gate as usize] = high as u8 as f32;
+                        ports[Output::Trigger as usize] =
+                            (high && (!s.gate || changed)) as u8 as f32;
+                        ports[Output::Velocity as usize] = if high {
+                            if pressed {
+                                ((packed >> 8) & 127) as f32 / 127.0
+                            } else {
+                                m.velocity.clamp(0.0, 1.0)
+                            }
+                        } else {
+                            0.0
+                        };
+                        ports[Output::Raw as usize] = s.held;
+                        s.gate = high;
+                        crate::sequence::hz(s.held)
+                    }
+                    Kind::Pan => {
+                        let stereo = crate::instruments::pan(input * m.amplitude, m.pan);
+                        ports[Output::Left as usize] = stereo[0];
+                        ports[Output::Right as usize] = stereo[1];
+                        sides = stereo;
+                        (stereo[0] + stereo[1]) * 0.5
+                    }
+                    Kind::Transpose => input * 2.0f32.powf(m.semitones.clamp(-96.0, 96.0) / 12.0),
+                    Kind::Compressor => {
+                        let peak = input.abs();
+                        let time = if peak > s.envelope {
+                            m.attack
+                        } else {
+                            m.release
+                        };
+                        s.envelope +=
+                            (1.0 - (-1.0 / (self.rate * time)).exp()) * (peak - s.envelope);
+                        let threshold = m.threshold.clamp(0.001, 1.0);
+                        let gain = if s.envelope > threshold {
+                            (s.envelope / threshold).powf(1.0 / m.ratio.clamp(1.0, 64.0) - 1.0)
+                        } else {
+                            1.0
+                        };
+                        ports[Output::Envelope as usize] = gain;
+                        input * gain * m.amplitude
+                    }
+                    Kind::Out => {
+                        let mut frame = [m.left_input, m.right_input];
+                        for edge in &v.inputs {
+                            if WIDE && edge.stereo {
+                                let sides = if edge.feedback {
+                                    &self.previous_sides[edge.from]
+                                } else {
+                                    &self.sides[edge.from]
+                                };
+                                let fade = edge.copy.map_or(1.0, |c| self.playing_copies[c].gain);
+                                frame[0] += (sides[0] * edge.gain + edge.offset) * fade;
+                                frame[1] += (sides[1] * edge.gain + edge.offset) * fade;
+                            } else {
+                                let mono = signal(edge);
+                                frame[0] += mono;
+                                frame[1] += mono;
+                            }
+                        }
+                        output[0] += frame[0] * m.amplitude;
+                        output[1] += frame[1] * m.amplitude;
+                        (frame[0] + frame[1]) * 0.5 * m.amplitude
+                    }
+                    Kind::Sampler | Kind::Granular => {
+                        if let Some(data) = &v.target.data {
+                            let triggered =
+                                v.mods.iter().any(|e| e.parameter == Some(Param::Trigger));
+                            let mut side = 0.0;
+                            if let Some(data) = data.side.as_ref().filter(|_| WIDE && v.stereo) {
+                                // The same reading of the other half of the file.
+                                let mut player = s.sampler.clone();
+                                side = player.process(data, &m, self.rate, playing, triggered)[0];
+                            }
+                            ports = s.sampler.process(data, &m, self.rate, playing, triggered);
+                            sides = [ports[0] + side, ports[0] - side];
+                            ports[0]
+                        } else {
+                            0.0
+                        }
+                    }
+                    Kind::Picture | Kind::TextFx => {
+                        let live = s.live.as_mut().expect("prepared live state");
+                        let current = self.frames[i].as_deref().expect("prepared frame");
+                        let seed = self.seeds[i].as_deref().expect("prepared seed");
+                        let incoming = v
+                            .inputs
+                            .iter()
+                            .find(|e| e.conversion == crate::media::Conversion::Media)
+                            .and_then(|e| self.frames[e.from].as_deref())
+                            .unwrap_or(seed);
+                        let changed = live.process(current, incoming, seed, &m, self.rate, playing);
+                        if changed {
+                            std::mem::swap(self.frames[i].as_mut().unwrap(), &mut live.work);
+                        }
+                        let frame = self.frames[i].as_deref().unwrap();
+                        if changed || v.monitor_tick == 0 {
+                            if let Some(queue) = &v.monitor.media {
+                                if queue.is_full() {
+                                    queue.pop();
+                                }
+                                let _ = queue.push(frame.clone());
+                            }
+                        }
+                        ports = frame.values(
+                            live.position(
+                                &m,
+                                v.mods.iter().any(|e| e.parameter == Some(Param::Position)),
+                            ),
+                            m.y,
+                            m.amplitude,
+                        );
+                        ports[0]
+                    }
+                    Kind::AudioFile | Kind::ImageFile | Kind::TextFile | Kind::ByteFile => {
+                        if let Some(data) = &v.target.data {
+                            let address =
+                                v.mods.iter().any(|e| e.parameter == Some(Param::Position));
+                            let triggered =
+                                v.mods.iter().any(|e| e.parameter == Some(Param::Trigger));
+                            let mut side = 0.0;
+                            if let Some(data) = data.side.as_ref().filter(|_| WIDE && v.stereo) {
+                                let mut playback = s.media.clone();
+                                side = playback
+                                    .process(data, &m, self.rate, playing, address, triggered)[0];
+                            }
+                            ports = s
+                                .media
+                                .process(data, &m, self.rate, playing, address, triggered);
+                            sides = [ports[0] + side, ports[0] - side];
+                            ports[0]
+                        } else {
+                            0.0
+                        }
+                    }
+                    Kind::Tts => {
+                        if v.target.speech.is_empty() && !v.inputs.is_empty() {
+                            m.phoneme += input;
+                        }
+                        let pcm = v.target.speech_pcm.as_deref();
+                        let numeric = v.mods.iter().any(|e| e.parameter == Some(Param::Phoneme))
+                            || v.inputs
+                                .iter()
+                                .any(|e| e.conversion != crate::media::Conversion::Speech);
+                        let value = if v.target.speech.is_empty() && !numeric {
+                            0.0
+                        } else {
+                            s.speech.process(
+                                &m,
+                                pcm,
+                                self.rate,
+                                playing,
+                                v.mods.iter().any(|e| e.parameter == Some(Param::Trigger)),
+                            )
+                        };
+                        if let Some(data) = pcm {
+                            ports[Output::Phase as usize] =
+                                (s.speech.position / data.len().max(1) as f64) as f32;
+                        }
+                        value
+                    }
+                    Kind::Convert => {
+                        let interpretation =
+                            crate::media::Conversion::ALL[(m.select.round() as usize).min(4)];
+                        interpretation.apply(input) * m.amplitude
+                    }
+
+                    Kind::Osc | Kind::Lfo => {
+                        let freq = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45);
+                        let dt = freq / self.rate;
+                        let p = s.phase;
+                        let waves = [
+                            (p * TAU).sin(),
+                            2.0 * p - 1.0 - poly_blep(p, dt.abs()),
+                            (if p < 0.5 { 1.0 } else { -1.0 }) + poly_blep(p, dt.abs())
+                                - poly_blep((p + 0.5) % 1.0, dt.abs()),
+                        ];
+                        let mut x = 0.0;
+                        for (w, &sample) in waves.iter().enumerate() {
+                            s.weights[w] +=
+                                k * ((v.target.wave as usize == w) as u8 as f32 - s.weights[w]);
+                            x += sample * s.weights[w];
+                        }
+                        s.phase = (p + dt).rem_euclid(1.0);
+                        x * m.amplitude
+                    }
+                    Kind::Kick
+                    | Kind::Snare
+                    | Kind::Hat
+                    | Kind::Synth
+                    | Kind::ColorNoise
+                    | Kind::Dust
+                    | Kind::Crackle
+                    | Kind::Logistic
+                    | Kind::Lorenz
+                    | Kind::Gendy
+                    | Kind::Struck
+                    | Kind::Plucked
+                    | Kind::Bowed
+                    | Kind::Blown => {
+                        m.gate = gate as u8 as f32;
+                        m.wave = v.target.wave;
+                        s.unit
+                            .as_mut()
+                            .expect("unit prepared with voice")
+                            .process(input, &m, self.rate, &mut ports)
+                    }
+                    Kind::Wavetable => {
+                        let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
+                        // Half a millisecond takes the edge off a jump and lets audio through.
+                        let position = finite(m.position).clamp(0.0, 1.0);
+                        s.held += (position - s.held) * (1.0 - (-1.0 / (0.0005 * self.rate)).exp());
+                        let x = match &v.table {
+                            Table::Waves(waves) => {
+                                let at = s.held * (waves.len() - 1) as f32;
+                                let i = (at as usize).min(waves.len() - 1);
+                                let next = (i + 1).min(waves.len() - 1);
+                                let a = waves[i].read(s.phase, dt);
+                                let b = waves[next].read(s.phase, dt);
+                                a + (b - a) * (at - i as f32)
+                            }
+                            _ => 0.0,
+                        };
+                        s.phase = (s.phase + dt).rem_euclid(1.0);
+                        let x = s.join.process(x, s.rejoin, self.rate);
+                        s.rejoin = false;
+                        x * m.amplitude
+                    }
+                    Kind::Voices => {
+                        if let (
+                            Some(crate::units::Unit::Voices(player)),
+                            Some((from, range)),
+                            Some((heard_ports, source)),
+                        ) = (s.unit.as_deref_mut(), &v.notes, &source)
+                        {
+                            let heard = crate::poly::Heard {
+                                keys: if playing { source.keys() } else { [0; 2] },
+                                velocity: &|note| source.velocity(note),
+                                ports: heard_ports,
+                                roll: self.rolls[*from],
+                            };
+                            player.process(
+                                &heard,
+                                &mut self.playing_copies[range.clone()],
+                                self.rate,
+                                &mut ports,
+                            );
+                        }
+                        0.0
+                    }
+                    Kind::LinePartials => {
+                        let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
+                        match &v.table {
+                            Table::Partials(drawn) => {
+                                s.additive.process(drawn, dt, self.rate) * m.amplitude
+                            }
+                            _ => 0.0,
+                        }
+                    }
+                    Kind::LineWave => {
+                        let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
+                        let value = match &v.table {
+                            Table::Cycle(cycle) => cycle.read(s.phase, dt),
+                            _ => 0.0,
+                        };
+                        s.phase = (s.phase + dt).rem_euclid(1.0);
+                        value * m.amplitude
+                    }
+                    Kind::LineMotion => {
+                        let triggered = v.mods.iter().any(|e| e.parameter == Some(Param::Trigger));
+                        let high = m.trigger >= 0.5;
+                        let mut restarted = false;
+                        if triggered && high && !s.gate {
+                            s.phase = 0.0;
+                            s.stage = 1;
+                            restarted = true;
+                        } else if !triggered && s.stage == 0 && playing {
+                            s.stage = 1;
+                            restarted = true;
+                        }
+                        s.gate = high;
+                        let shape: &[f32] = match &v.table {
+                            Table::Time(shape) => shape,
+                            _ => &[0.0],
+                        };
+                        if s.stage != 0 {
+                            let value = drawn::read(shape, s.phase);
+                            // A jump, at a retrigger or a loop whose ends differ, fades over
+                            // a few milliseconds instead of clicking.
+                            s.envelope = if restarted || s.stage == 3 {
+                                s.held - value
+                            } else {
+                                s.envelope * (-1.0 / (0.002 * self.rate)).exp()
+                            };
+                            s.held = value + s.envelope;
+                            if s.stage == 3 {
+                                s.stage = 1;
+                            }
+                        }
+                        ports[Output::Phase as usize] = s.phase;
+                        if s.stage == 1 && playing {
+                            s.phase += 1.0 / (m.time * self.rate);
+                            if s.phase >= 1.0 {
+                                ports[Output::End as usize] = 1.0;
+                                if m.looping >= 0.5 {
+                                    s.phase -= 1.0;
+                                    s.stage = 3;
+                                } else {
+                                    s.phase = 1.0;
+                                    s.stage = 2;
+                                }
+                            }
+                        }
+                        s.held * m.amplitude
+                    }
+                    Kind::LineFilter => {
+                        let wet = match &v.table {
+                            Table::Filter(taps) => crate::response::convolve(
+                                taps,
+                                &mut s.delay,
+                                &mut s.cursor,
+                                finite(input),
+                            ),
+                            _ => input,
+                        };
+                        (input * (1.0 - m.mix) + wet * m.mix) * m.amplitude
+                    }
+                    Kind::LineShape => match &v.table {
+                        Table::Transfer(curve) => {
+                            shaper(&mut s.shaper).process(input * m.drive, Curve::Drawn(curve))
+                                * m.amplitude
+                        }
+                        _ => input * m.amplitude,
+                    },
+                    Kind::LineSpectrum => {
+                        let wet = match (&v.table, &mut s.spectral) {
+                            (Table::Spectrum(gains), Some(spectral)) => {
+                                spectral.process(input, gains)
+                            }
+                            _ => input,
+                        };
+                        (input * (1.0 - m.mix) + wet * m.mix) * m.amplitude
+                    }
+                    Kind::Noise => {
+                        s.noise ^= s.noise << 13;
+                        s.noise ^= s.noise >> 17;
+                        s.noise ^= s.noise << 5;
+                        (s.noise as f32 / u32::MAX as f32 * 2.0 - 1.0) * m.amplitude
+                    }
+                    Kind::Vca => input * m.amplitude,
+                    Kind::Lpf | Kind::Hpf | Kind::Bpf | Kind::Notch => {
+                        // Topology-preserving state-variable filter; bounded Q and cutoff.
+                        let changed = s.colored.choose(v.target.model, input, m.resonance);
+                        if changed {
+                            s.filter = [0.0, finite(input)];
+                        }
+                        let x = if v.target.model != crate::filters::Model::Clean {
+                            s.colored.process(
+                                input,
+                                v.target.kind,
+                                m.cutoff,
+                                m.resonance,
+                                self.rate,
+                            )
+                        } else {
+                            let cutoff = m.cutoff.clamp(0.0, self.rate * 0.45);
+                            let g = (PI * cutoff / self.rate).tan();
+                            let damping = 1.0 / m.resonance;
+                            let a1 = 1.0 / (1.0 + g * (g + damping));
+                            let v1 = a1 * (s.filter[0] + g * (input - s.filter[1]));
+                            let v2 = s.filter[1] + g * v1;
+                            s.filter[0] = finite(2.0 * v1 - s.filter[0]);
+                            s.filter[1] = finite(2.0 * v2 - s.filter[1]);
+                            match v.target.kind {
+                                Kind::Lpf => v2,
+                                Kind::Bpf => damping * v1,
+                                Kind::Notch => input - damping * v1,
+                                _ => input - damping * v1 - v2,
+                            }
+                        };
+                        s.colored.join(x, changed, self.rate)
+                    }
+                    Kind::Delay | Kind::Comb => {
+                        let time = m.time;
+                        let len = s.delay.len();
+                        let read = (s.cursor as f32 - time * self.rate).rem_euclid(len as f32);
+                        let a = (read as usize) % len;
+                        let fraction = read.fract();
+                        let delayed =
+                            s.delay[a] * (1.0 - fraction) + s.delay[(a + 1) % len] * fraction;
+                        let feedback_signal = if m.kind == Kind::Comb {
+                            let coefficient = 1.0
+                                - (-TAU * m.cutoff.clamp(0.0, self.rate * 0.45) / self.rate).exp();
+                            s.held = finite(s.held + coefficient * (delayed - s.held));
+                            s.held
+                        } else {
+                            delayed
+                        };
+                        s.delay[s.cursor] = finite(input + feedback_signal * m.feedback);
+                        s.cursor = (s.cursor + 1) % len;
+                        input * (1.0 - m.mix) + delayed * m.mix
+                    }
+                    Kind::Adsr => {
+                        if gate && !s.gate {
                             s.stage = 1;
                         }
-                    }
-                    ports[Output::Phase as usize] = s.phase;
-                    if s.stage == 1 && playing {
-                        s.phase += 1.0 / (m.time * self.rate);
-                        if s.phase >= 1.0 {
-                            ports[Output::End as usize] = 1.0;
-                            if m.looping >= 0.5 {
-                                s.phase -= 1.0;
-                                s.stage = 3;
-                            } else {
-                                s.phase = 1.0;
-                                s.stage = 2;
-                            }
-                        }
-                    }
-                    s.held * m.amplitude
-                }
-                Kind::LineFilter => {
-                    let wet = match &v.table {
-                        Table::Filter(taps) => crate::response::convolve(
-                            taps,
-                            &mut s.delay,
-                            &mut s.cursor,
-                            finite(input),
-                        ),
-                        _ => input,
-                    };
-                    (input * (1.0 - m.mix) + wet * m.mix) * m.amplitude
-                }
-                Kind::LineShape => match &v.table {
-                    Table::Transfer(curve) => {
-                        shaper(&mut s.shaper).process(input * m.drive, Curve::Drawn(curve))
-                            * m.amplitude
-                    }
-                    _ => input * m.amplitude,
-                },
-                Kind::LineSpectrum => {
-                    let wet = match (&v.table, &mut s.spectral) {
-                        (Table::Spectrum(gains), Some(spectral)) => spectral.process(input, gains),
-                        _ => input,
-                    };
-                    (input * (1.0 - m.mix) + wet * m.mix) * m.amplitude
-                }
-                Kind::Noise => {
-                    s.noise ^= s.noise << 13;
-                    s.noise ^= s.noise >> 17;
-                    s.noise ^= s.noise << 5;
-                    (s.noise as f32 / u32::MAX as f32 * 2.0 - 1.0) * m.amplitude
-                }
-                Kind::Vca => input * m.amplitude,
-                Kind::Lpf | Kind::Hpf | Kind::Bpf | Kind::Notch => {
-                    // Topology-preserving state-variable filter; bounded Q and cutoff.
-                    let changed = s.colored.choose(v.target.model, input, m.resonance);
-                    if changed {
-                        s.filter = [0.0, finite(input)];
-                    }
-                    let x = if v.target.model != crate::filters::Model::Clean {
-                        s.colored
-                            .process(input, v.target.kind, m.cutoff, m.resonance, self.rate)
-                    } else {
-                        let cutoff = m.cutoff.clamp(0.0, self.rate * 0.45);
-                        let g = (PI * cutoff / self.rate).tan();
-                        let damping = 1.0 / m.resonance;
-                        let a1 = 1.0 / (1.0 + g * (g + damping));
-                        let v1 = a1 * (s.filter[0] + g * (input - s.filter[1]));
-                        let v2 = s.filter[1] + g * v1;
-                        s.filter[0] = finite(2.0 * v1 - s.filter[0]);
-                        s.filter[1] = finite(2.0 * v2 - s.filter[1]);
-                        match v.target.kind {
-                            Kind::Lpf => v2,
-                            Kind::Bpf => damping * v1,
-                            Kind::Notch => input - damping * v1,
-                            _ => input - damping * v1 - v2,
-                        }
-                    };
-                    s.colored.join(x, changed, self.rate)
-                }
-                Kind::Delay | Kind::Comb => {
-                    let time = m.time;
-                    let len = s.delay.len();
-                    let read = (s.cursor as f32 - time * self.rate).rem_euclid(len as f32);
-                    let a = (read as usize) % len;
-                    let fraction = read.fract();
-                    let delayed = s.delay[a] * (1.0 - fraction) + s.delay[(a + 1) % len] * fraction;
-                    let feedback_signal = if m.kind == Kind::Comb {
-                        let coefficient =
-                            1.0 - (-TAU * m.cutoff.clamp(0.0, self.rate * 0.45) / self.rate).exp();
-                        s.held = finite(s.held + coefficient * (delayed - s.held));
-                        s.held
-                    } else {
-                        delayed
-                    };
-                    s.delay[s.cursor] = finite(input + feedback_signal * m.feedback);
-                    s.cursor = (s.cursor + 1) % len;
-                    input * (1.0 - m.mix) + delayed * m.mix
-                }
-                Kind::Adsr => {
-                    if gate && !s.gate {
-                        s.stage = 1;
-                    }
-                    if !gate && s.gate {
-                        s.stage = 4;
-                        s.release_step = s.envelope;
-                    }
-                    s.gate = gate;
-                    match s.stage {
-                        1 => {
-                            s.envelope += 1.0 / (m.attack * self.rate);
-                            if s.envelope >= 1.0 {
-                                s.envelope = 1.0;
-                                s.stage = 2;
-                            }
-                        }
-                        2 => {
-                            s.envelope -= (1.0 - m.sustain) / (m.decay * self.rate);
-                            if s.envelope <= m.sustain {
-                                s.envelope = m.sustain;
-                                s.stage = 3;
-                            }
-                        }
-                        3 => s.envelope = m.sustain,
-                        4 => {
-                            s.envelope =
-                                (s.envelope - s.release_step / (m.release * self.rate)).max(0.0);
-                            if s.envelope <= 0.0 {
-                                s.stage = 0;
-                            }
-                        }
-                        _ => s.envelope = 0.0,
-                    }
-                    s.envelope * m.amplitude
-                }
-                Kind::Drive => {
-                    shaper(&mut s.shaper).process(input * m.drive, Curve::Tanh) * m.amplitude
-                }
-                Kind::Clip => {
-                    shaper(&mut s.shaper).process(input, Curve::Clip(m.threshold)) * m.amplitude
-                }
-                Kind::Fold => {
-                    shaper(&mut s.shaper).process(input * m.drive, Curve::Fold) * m.amplitude
-                }
-                Kind::Rectify => input.abs() * m.amplitude,
-                Kind::Invert => -input * m.amplitude,
-                Kind::Gain => input * m.amplitude,
-                Kind::Mix => {
-                    (input * m.level_a
-                        + m.operand * m.level_b
-                        + m.input_c * m.level_c
-                        + m.input_d * m.level_d)
-                        * m.amplitude
-                }
-                Kind::Crossfade => (input * (1.0 - m.mix) + m.operand * m.mix) * m.amplitude,
-                Kind::Offset => input * m.amplitude + m.value,
-                Kind::Minimum => input.min(m.operand),
-                Kind::Maximum => input.max(m.operand),
-                Kind::Wrap => {
-                    shaper(&mut s.shaper).process(input * m.drive, Curve::Wrap) * m.amplitude
-                }
-                Kind::Tremolo => {
-                    let modulation = 0.5 + 0.5 * (s.phase * TAU).sin();
-                    s.phase = (s.phase
-                        + m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate)
-                        .rem_euclid(1.0);
-                    input * (1.0 - m.mix + m.mix * modulation) * m.amplitude
-                }
-                Kind::DcBlock => {
-                    // Normalized one-pole DC blocker; unity gain at Nyquist.
-                    let pole = (-TAU * m.cutoff.clamp(1.0, self.rate * 0.45) / self.rate).exp();
-                    let output =
-                        finite((1.0 + pole) * 0.5 * (input - s.filter[0]) + pole * s.filter[1]);
-                    s.filter = [finite(input), output];
-                    output
-                }
-                Kind::NoiseGate => {
-                    let coefficient = 1.0 - (-1.0 / (m.release * self.rate)).exp();
-                    // Peak hold with exponential release avoids closing at each zero crossing.
-                    s.envelope = input.abs().max(s.envelope * (1.0 - coefficient));
-                    let target = if s.envelope >= m.threshold { 1.0 } else { 0.0 };
-                    let time = if target > s.held { m.attack } else { m.release };
-                    let smoothing = 1.0 - (-1.0 / (time * self.rate)).exp();
-                    s.held = finite(s.held + smoothing * (target - s.held));
-                    input * s.held * m.amplitude
-                }
-                Kind::Apf => {
-                    // First-order all-pass: H(z) = (a + z^-1) / (1 + a z^-1).
-                    let g = (PI * m.cutoff.clamp(1.0, self.rate * 0.45) / self.rate).tan();
-                    let a = (g - 1.0) / (g + 1.0);
-                    let y = finite(a * input + s.filter[0] - a * s.filter[1]);
-                    s.filter = [finite(input), y];
-                    y
-                }
-                Kind::Lpg => {
-                    // Vactrol-inspired response: a continuous opening controls both
-                    // gain and two low-pass poles; Release sets its ringing tail.
-                    let opening = m.gate.clamp(0.0, 1.0);
-                    let time = if opening > s.envelope {
-                        m.attack
-                    } else {
-                        m.release
-                    };
-                    let follow = 1.0 - (-1.0 / (time * self.rate)).exp();
-                    s.envelope = finite(s.envelope + follow * (opening - s.envelope));
-                    let cutoff = (m.cutoff * s.envelope * s.envelope).clamp(0.0, self.rate * 0.45);
-                    let coefficient = 1.0 - (-TAU * cutoff / self.rate).exp();
-                    s.filter[0] = finite(s.filter[0] + coefficient * (input - s.filter[0]));
-                    s.filter[1] = finite(s.filter[1] + coefficient * (s.filter[0] - s.filter[1]));
-                    s.filter[1] * s.envelope * m.amplitude
-                }
-                Kind::Follower => {
-                    let target = input.abs();
-                    let time = if target > s.envelope {
-                        m.attack
-                    } else {
-                        m.release
-                    };
-                    let coefficient = 1.0 - (-1.0 / (time * self.rate)).exp();
-                    s.envelope = finite(s.envelope + coefficient * (target - s.envelope));
-                    s.envelope * m.amplitude
-                }
-                Kind::Reduce | Kind::Random => {
-                    if s.phase >= 1.0 {
-                        s.phase = s.phase.fract();
-                        s.held = if m.kind == Kind::Random {
-                            s.noise ^= s.noise << 13;
-                            s.noise ^= s.noise >> 17;
-                            s.noise ^= s.noise << 5;
-                            s.noise as f32 / u32::MAX as f32 * 2.0 - 1.0
-                        } else {
-                            input
-                        };
-                    }
-                    s.phase += m.frequency.abs().min(self.rate) / self.rate;
-                    s.held * m.amplitude
-                }
-                Kind::Dc => m.value,
-                Kind::Slew => {
-                    let coefficient = 1.0 - (-1.0 / (m.time * self.rate)).exp();
-                    s.held = finite(s.held + coefficient * (input - s.held));
-                    s.held
-                }
-                Kind::Crush => {
-                    let steps = 2.0f32.powf(m.bits - 1.0);
-                    (input.clamp(-1.0, 1.0) * steps).round() / steps * m.amplitude
-                }
-                Kind::Ring => {
-                    let freq = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45);
-                    let output = input * (s.phase * TAU).sin() * m.amplitude;
-                    s.phase = (s.phase + freq / self.rate).rem_euclid(1.0);
-                    output
-                }
-                Kind::Clock
-                | Kind::Steps
-                | Kind::PianoRoll
-                | Kind::Curve
-                | Kind::Divider
-                | Kind::Multiplier
-                | Kind::Swing
-                | Kind::GateLength => {
-                    let external = if matches!(m.kind, Kind::Steps | Kind::PianoRoll) {
-                        v.mods
-                            .iter()
-                            .any(|e| e.parameter == Some(Param::ClockInput))
-                    } else {
-                        !v.inputs.is_empty()
-                    };
-                    let position = v.mods.iter().any(|e| e.parameter == Some(Param::Position));
-                    ports = s.sequence.process(
-                        &m,
-                        self.rate,
-                        input,
-                        external,
-                        position,
-                        self.transport_running,
-                    );
-                    ports[0]
-                }
-                Kind::Quantizer => crate::sequence::quantize(input, &m),
-                Kind::Multiply => input * m.operand,
-                Kind::Compare => (input >= m.threshold) as u8 as f32,
-                Kind::Switch => {
-                    if m.select >= 0.5 {
-                        m.operand
-                    } else {
-                        input
-                    }
-                }
-                Kind::Scope => input,
-                Kind::Hold => {
-                    if patched_gate {
-                        if gate && !s.gate {
-                            s.held = input;
+                        if !gate && s.gate {
+                            s.stage = 4;
+                            s.release_step = s.envelope;
                         }
                         s.gate = gate;
-                    } else {
-                        s.phase += m.frequency.abs().min(self.rate * 0.45) / self.rate;
+                        match s.stage {
+                            1 => {
+                                s.envelope += 1.0 / (m.attack * self.rate);
+                                if s.envelope >= 1.0 {
+                                    s.envelope = 1.0;
+                                    s.stage = 2;
+                                }
+                            }
+                            2 => {
+                                s.envelope -= (1.0 - m.sustain) / (m.decay * self.rate);
+                                if s.envelope <= m.sustain {
+                                    s.envelope = m.sustain;
+                                    s.stage = 3;
+                                }
+                            }
+                            3 => s.envelope = m.sustain,
+                            4 => {
+                                s.envelope = (s.envelope
+                                    - s.release_step / (m.release * self.rate))
+                                    .max(0.0);
+                                if s.envelope <= 0.0 {
+                                    s.stage = 0;
+                                }
+                            }
+                            _ => s.envelope = 0.0,
+                        }
+                        s.envelope * m.amplitude
+                    }
+                    Kind::Drive => {
+                        shaper(&mut s.shaper).process(input * m.drive, Curve::Tanh) * m.amplitude
+                    }
+                    Kind::Clip => {
+                        shaper(&mut s.shaper).process(input, Curve::Clip(m.threshold)) * m.amplitude
+                    }
+                    Kind::Fold => {
+                        shaper(&mut s.shaper).process(input * m.drive, Curve::Fold) * m.amplitude
+                    }
+                    Kind::Rectify => input.abs() * m.amplitude,
+                    Kind::Invert => -input * m.amplitude,
+                    Kind::Gain => input * m.amplitude,
+                    Kind::Mix => {
+                        (input * m.level_a
+                            + m.operand * m.level_b
+                            + m.input_c * m.level_c
+                            + m.input_d * m.level_d)
+                            * m.amplitude
+                    }
+                    Kind::Crossfade => (input * (1.0 - m.mix) + m.operand * m.mix) * m.amplitude,
+                    Kind::Offset => input * m.amplitude + m.value,
+                    Kind::Minimum => input.min(m.operand),
+                    Kind::Maximum => input.max(m.operand),
+                    Kind::Wrap => {
+                        shaper(&mut s.shaper).process(input * m.drive, Curve::Wrap) * m.amplitude
+                    }
+                    Kind::Tremolo => {
+                        let modulation = 0.5 + 0.5 * (s.phase * TAU).sin();
+                        s.phase = (s.phase
+                            + m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate)
+                            .rem_euclid(1.0);
+                        input * (1.0 - m.mix + m.mix * modulation) * m.amplitude
+                    }
+                    Kind::DcBlock => {
+                        // Normalized one-pole DC blocker; unity gain at Nyquist.
+                        let pole = (-TAU * m.cutoff.clamp(1.0, self.rate * 0.45) / self.rate).exp();
+                        let output =
+                            finite((1.0 + pole) * 0.5 * (input - s.filter[0]) + pole * s.filter[1]);
+                        s.filter = [finite(input), output];
+                        output
+                    }
+                    Kind::NoiseGate => {
+                        let coefficient = 1.0 - (-1.0 / (m.release * self.rate)).exp();
+                        // Peak hold with exponential release avoids closing at each zero crossing.
+                        s.envelope = input.abs().max(s.envelope * (1.0 - coefficient));
+                        let target = if s.envelope >= m.threshold { 1.0 } else { 0.0 };
+                        let time = if target > s.held { m.attack } else { m.release };
+                        let smoothing = 1.0 - (-1.0 / (time * self.rate)).exp();
+                        s.held = finite(s.held + smoothing * (target - s.held));
+                        input * s.held * m.amplitude
+                    }
+                    Kind::Apf => {
+                        // First-order all-pass: H(z) = (a + z^-1) / (1 + a z^-1).
+                        let g = (PI * m.cutoff.clamp(1.0, self.rate * 0.45) / self.rate).tan();
+                        let a = (g - 1.0) / (g + 1.0);
+                        let y = finite(a * input + s.filter[0] - a * s.filter[1]);
+                        s.filter = [finite(input), y];
+                        y
+                    }
+                    Kind::Lpg => {
+                        // Vactrol-inspired response: a continuous opening controls both
+                        // gain and two low-pass poles; Release sets its ringing tail.
+                        let opening = m.gate.clamp(0.0, 1.0);
+                        let time = if opening > s.envelope {
+                            m.attack
+                        } else {
+                            m.release
+                        };
+                        let follow = 1.0 - (-1.0 / (time * self.rate)).exp();
+                        s.envelope = finite(s.envelope + follow * (opening - s.envelope));
+                        let cutoff =
+                            (m.cutoff * s.envelope * s.envelope).clamp(0.0, self.rate * 0.45);
+                        let coefficient = 1.0 - (-TAU * cutoff / self.rate).exp();
+                        s.filter[0] = finite(s.filter[0] + coefficient * (input - s.filter[0]));
+                        s.filter[1] =
+                            finite(s.filter[1] + coefficient * (s.filter[0] - s.filter[1]));
+                        s.filter[1] * s.envelope * m.amplitude
+                    }
+                    Kind::Follower => {
+                        let target = input.abs();
+                        let time = if target > s.envelope {
+                            m.attack
+                        } else {
+                            m.release
+                        };
+                        let coefficient = 1.0 - (-1.0 / (time * self.rate)).exp();
+                        s.envelope = finite(s.envelope + coefficient * (target - s.envelope));
+                        s.envelope * m.amplitude
+                    }
+                    Kind::Reduce | Kind::Random => {
                         if s.phase >= 1.0 {
-                            s.phase %= 1.0;
-                            s.held = input;
+                            s.phase = s.phase.fract();
+                            s.held = if m.kind == Kind::Random {
+                                s.noise ^= s.noise << 13;
+                                s.noise ^= s.noise >> 17;
+                                s.noise ^= s.noise << 5;
+                                s.noise as f32 / u32::MAX as f32 * 2.0 - 1.0
+                            } else {
+                                input
+                            };
+                        }
+                        s.phase += m.frequency.abs().min(self.rate) / self.rate;
+                        s.held * m.amplitude
+                    }
+                    Kind::Dc => m.value,
+                    Kind::Slew => {
+                        let coefficient = 1.0 - (-1.0 / (m.time * self.rate)).exp();
+                        s.held = finite(s.held + coefficient * (input - s.held));
+                        s.held
+                    }
+                    Kind::Crush => {
+                        let steps = 2.0f32.powf(m.bits - 1.0);
+                        (input.clamp(-1.0, 1.0) * steps).round() / steps * m.amplitude
+                    }
+                    Kind::Ring => {
+                        let freq = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45);
+                        let output = input * (s.phase * TAU).sin() * m.amplitude;
+                        s.phase = (s.phase + freq / self.rate).rem_euclid(1.0);
+                        output
+                    }
+                    Kind::Clock
+                    | Kind::Steps
+                    | Kind::PianoRoll
+                    | Kind::Curve
+                    | Kind::Divider
+                    | Kind::Multiplier
+                    | Kind::Swing
+                    | Kind::GateLength => {
+                        let external = if matches!(m.kind, Kind::Steps | Kind::PianoRoll) {
+                            v.mods
+                                .iter()
+                                .any(|e| e.parameter == Some(Param::ClockInput))
+                        } else {
+                            !v.inputs.is_empty()
+                        };
+                        let position = v.mods.iter().any(|e| e.parameter == Some(Param::Position));
+                        ports = s.sequence.process(
+                            &m,
+                            self.rate,
+                            input,
+                            external,
+                            position,
+                            self.transport_running,
+                        );
+                        ports[0]
+                    }
+                    Kind::Quantizer => crate::sequence::quantize(input, &m),
+                    Kind::Multiply => input * m.operand,
+                    Kind::Compare => (input >= m.threshold) as u8 as f32,
+                    Kind::Switch => {
+                        if m.select >= 0.5 {
+                            m.operand
+                        } else {
+                            input
                         }
                     }
-                    s.held * m.amplitude
+                    Kind::Scope => input,
+                    Kind::Hold => {
+                        if patched_gate {
+                            if gate && !s.gate {
+                                s.held = input;
+                            }
+                            s.gate = gate;
+                        } else {
+                            s.phase += m.frequency.abs().min(self.rate * 0.45) / self.rate;
+                            if s.phase >= 1.0 {
+                                s.phase %= 1.0;
+                                s.held = input;
+                            }
+                        }
+                        s.held * m.amplitude
+                    }
+                };
+                if channel == 0 {
+                    self.values[i] = finite(value);
+                    ports[0] = self.values[i];
+                    self.auxiliary[i] = ports.map(finite);
+                    if WIDE && v.stereo {
+                        self.sides[i] = sides.map(finite);
+                    }
+                    if v.monitor_tick.wrapping_add(1).is_multiple_of(64) {
+                        for &param in m.kind.parameters() {
+                            v.monitor.parameters[param as usize]
+                                .store(param.value(&m).to_bits(), Ordering::Relaxed);
+                        }
+                    }
                 }
-            };
-            self.values[i] = finite(value);
-            ports[0] = self.values[i];
-            self.auxiliary[i] = ports.map(finite);
+                if WIDE && channels == 2 {
+                    // The box itself shows, and gives to mono cables, the mean.
+                    self.sides[i][channel] = finite(value);
+                    let [left, right] = self.sides[i];
+                    if channel == 1 {
+                        self.values[i] = (left + right) * 0.5;
+                        self.auxiliary[i][0] = self.values[i];
+                    }
+                }
+            }
+            let v = &mut self.voices[i];
             v.monitor_tick = v.monitor_tick.wrapping_add(1);
             if self.watching {
                 for (port, peak) in &mut v.peaks {
@@ -1635,10 +1730,6 @@ impl Engine {
             if v.monitor_tick.is_multiple_of(64) {
                 for (dest, value) in v.monitor.values.iter().zip(self.auxiliary[i]) {
                     dest.store(value.to_bits(), Ordering::Relaxed);
-                }
-                for &param in m.kind.parameters() {
-                    v.monitor.parameters[param as usize]
-                        .store(param.value(&m).to_bits(), Ordering::Relaxed);
                 }
             }
             if v.monitor_tick
@@ -1663,18 +1754,27 @@ impl Engine {
                 *mark = now;
             }
         }
-        for (copy, playing) in self.copies.iter().zip(&mut self.playing_copies) {
-            if playing.asleep {
-                continue;
-            }
-            let level = copy.outs.iter().fold(0.0f32, |level, (node, port)| {
-                level.max(self.auxiliary[*node][*port as usize].abs())
-            });
-            if playing.rest(level, copy.hold, self.rate) {
-                for &node in &copy.nodes {
-                    self.voices[node].monitor.cost.store(0, Ordering::Relaxed);
-                    self.values[node] = 0.0;
-                    self.auxiliary[node] = [0.0; OUTPUTS];
+        if WIDE {
+            for (copy, playing) in self.copies.iter().zip(&mut self.playing_copies) {
+                if playing.asleep {
+                    continue;
+                }
+                let level = copy.outs.iter().fold(0.0f32, |level, (node, port)| {
+                    let sides = self.sides.get(*node).copied().unwrap_or_default();
+                    level
+                        .max(self.auxiliary[*node][*port as usize].abs())
+                        .max(sides[0].abs())
+                        .max(sides[1].abs())
+                });
+                if playing.rest(level, copy.hold, self.rate) {
+                    for &node in &copy.nodes {
+                        self.voices[node].monitor.cost.store(0, Ordering::Relaxed);
+                        self.values[node] = 0.0;
+                        self.auxiliary[node] = [0.0; OUTPUTS];
+                        if let Some(sides) = self.sides.get_mut(node) {
+                            *sides = [0.0; 2];
+                        }
+                    }
                 }
             }
         }
@@ -2205,6 +2305,7 @@ mod tests {
         graph.nodes[1].module.speech_pcm = Some(std::sync::Arc::new(crate::media::Prepared {
             key: 123,
             waveform: vec![],
+            side: None,
             notice: None,
             content: crate::media::Content::Audio {
                 samples: vec![0.5; 100],
@@ -2264,6 +2365,7 @@ mod tests {
                 },
                 notice: None,
                 waveform: vec![],
+                side: None,
             }));
             let mut updated = Engine::new(&graph, 48000.0);
             updated.inherit(&mut engine);
@@ -2987,6 +3089,7 @@ mod tests {
             feedback: true,
             gain: 0.9,
             copy: None,
+            stereo: false,
         });
         let mut wet = Engine::new(&graph, 48000.0);
         for _ in 0..24000 {

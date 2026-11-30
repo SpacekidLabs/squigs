@@ -145,7 +145,13 @@ Add **KEYBOARD**, **PIANO ROLL**, **PAN**, **TRANSPOSE**, or **COMPRESSOR** from
 
 In the piano roll, click to add a note, drag its body to move it, drag its right edge to change length, Shift-drag vertically to change velocity, and Option/Alt-click to erase. **−12 / −1 / +1 / +12** buttons transpose by octaves or semitones without rewriting notes; the Semitones parameter also accepts modulation (±48). Each **V1–V8** column exposes **Hz**, **Gate**, **Trig**, and **Vel**: connect each voice to its own oscillator and envelope/LPG. Sustained notes stay on the same voice; if more than eight notes overlap, extra notes wait for a voice to become free. Root changes the two-octave pitch view. Length sets 1–32 columns; Rate is columns per second. An external Clock advances one column per rising edge and waits for its first edge. Reset returns to the beginning; Position scans the timeline. Notes, lengths, velocities and rests are saved with the patch and support undo.
 
-PAN has a draggable constant-power slider (−1 left, 0 center, +1 right). Connect its **Stereo** output directly to OUT for stereo playback and recording. For separate effects, patch its Left/Right outputs through two effect chains into OUT's Left input / Right input. Other module bodies take a mono downmix. Existing mono patches still play equally through both speakers; imported audio is still decoded to mono before panning. Mono output devices receive a downmix.
+PAN has a draggable constant-power slider (−1 left, 0 center, +1 right). Its **Stereo** output carries both sides; patch its Left/Right outputs through two effect chains into OUT's Left input / Right input to treat them differently. Mono sources play equally through both speakers. Mono output devices receive a downmix.
+
+### Stereo cables
+
+A cable that carries left and right is drawn as a **double line**. Nothing has to be set for that: sound becomes stereo where it starts with two sides (PAN, or AUDIO, SAMPLER and GRANULAR with a two-channel file), and stays stereo through filters, effects, distortions, dynamics, VCA, GAIN, MIX and CROSSFADE, as far as it leads to OUT. Such a box then works on each side for itself and costs twice as much; everything else stays mono and costs what it did. Where a box can't keep the sides apart, and at parameters, the middle (their mean) goes in. COMPRESSOR and NOISE GATE act on each side for itself, so a loud left side doesn't turn down the right.
+
+Sketches saved before stereo cables existed keep sounding as they did: their cables carry the middle. Select one and tick **Keep left and right** in the inspector, or draw it anew, to let it carry both sides. Untick it to make any cable mono. A file with more than two channels plays mixed to mono.
 
 TRANSPOSE shifts a pitch signal in Hz by semitones (+12 doubles it); it does not pitch-shift recorded audio. COMPRESSOR adds threshold, ratio, attack/release and makeup gain. Threshold is linear amplitude; 0.25 is about −12 dBFS. It has no lookahead, so fast transients can pass.
 
@@ -180,8 +186,8 @@ textures; negative Speed scans backward. Grain reads wrap around the source.
 Gate below 0.5 stops new grains and lets existing grains finish. Trigger and Reset
 restart the cloud. Loop repeats the scan; without Loop it stops launching grains
 at the file boundary. Overlapping grains are normalized, and excess grains are
-skipped when all 32 slots are occupied. Both instruments currently use the
-importer's mono audio and linear interpolation, not stereo or multisample banks.
+skipped when all 32 slots are occupied. Both instruments play two-channel files in
+[stereo](#stereo-cables) and use linear interpolation, not multisample banks.
 
 Open **Library → Examples → Samples & grain clouds** for an embedded plucked
 phrase played through both instruments. Drop your own recording onto either box
@@ -191,7 +197,7 @@ to keep the patch and change its sound.
 
 **PHASER**, **FLANGER**, **CHORUS**, and **REVERB** are available in Modules or by typing their names in a box. Patch `OSC → CHORUS → REVERB → OUT` to start. PHASER sweeps four all-pass stages; FLANGER sweeps a short delay; CHORUS blends three delayed voices; REVERB adds a diffused, damped tail.
 
-For the modulation effects, Rate controls speed, Depth controls sweep amount, and Mix blends dry/wet. Phaser Cutoff sets the sweep center. Flanger Time spans 0.1–20 ms; Chorus Time spans 5–50 ms. Their signed internal Feedback is bounded to ±0.95 for stability. Reverb Release sets nominal low-frequency decay (0.05–10 seconds to −60 dB), and Cutoff controls high-frequency damping. All four have Gain and support parameter cables. They process mono; use PAN for stereo placement. Delay memory is prepared outside the audio callback.
+For the modulation effects, Rate controls speed, Depth controls sweep amount, and Mix blends dry/wet. Phaser Cutoff sets the sweep center. Flanger Time spans 0.1–20 ms; Chorus Time spans 5–50 ms. Their signed internal Feedback is bounded to ±0.95 for stability. Reverb Release sets nominal low-frequency decay (0.05–10 seconds to −60 dB), and Cutoff controls high-frequency damping. All four have Gain and support parameter cables. Fed [stereo](#stereo-cables), they process both sides. Delay memory is prepared outside the audio callback.
 
 The latest additions are **TREMOLO** (rhythmic amplitude modulation), **NOISEGATE** (smoothly suppress quiet signals), **DCBLOCK** (remove offsets inside patches), **MIN** and **MAX** (combine two signals by their smaller/larger value), and **WRAP** (wrap overdriven waves for digital harmonics).
 
@@ -232,7 +238,7 @@ Modules → Filters to process any audio source, including samples or TTS.
 
 MODAL requires an excitation input. Use a brief noise burst for strikes, or feed
 speech and recordings through it for resonant coloration. Sustained tones near a
-mode can ring loudly; use Gain to balance the result. The bank is mono, with
+mode can ring loudly; use Gain to balance the result. The bank has
 smoothed profile edits and eight fixed modes. Modes fade out between 40–45% of
 sample rate and are silent above that range. Material applies
 `audible ratio = drawn ratio ^ (1 + 0.5 × Material)`; Brightness tilts mode levels
@@ -303,7 +309,7 @@ rendering also runs these feedback loops, without an open UI.
 
 Open **Library → Examples → Anything into sound · speech demo**, wait for local speech preparation, and click **Play**. Double-click the TEXT box to change its words. You can also draw `TTS` and add a `SAY Hello world` line.
 
-Drop a file on the canvas, or choose **Projects → Import files…**. This first subset decodes WAV, AIFF, MP3, FLAC, Ogg/Vorbis, AAC/M4A, PNG/JPEG, and UTF-8 text. Other formats, including video and MIDI, are preserved and displayed as raw bytes. Sources are embedded in the project (128 MB per import, 256 MB total source data; decoded audio is limited to 32 million mono frames, about 12 minutes at 44.1 kHz); originals are untouched. Imported previews can be resized or collapsed in the inspector.
+Drop a file on the canvas, or choose **Projects → Import files…**. This first subset decodes WAV, AIFF, MP3, FLAC, Ogg/Vorbis, AAC/M4A, PNG/JPEG, and UTF-8 text. Other formats, including video and MIDI, are preserved and displayed as raw bytes. Sources are embedded in the project (128 MB per import, 256 MB total source data; two-channel audio plays in [stereo](#stereo-cables); decoded audio is limited to 32 million frames, about 12 minutes at 44.1 kHz); originals are untouched. Imported previews can be resized or collapsed in the inspector.
 
 Click the blue **+ above a module** to reveal ghost controls in place. Click a ghost to show it, or a checked control to hide it; click **−** or the canvas to finish. **Command/Ctrl-drag** a blue parameter box to move it. Hidden parameters keep their values and routes. Existing patches retain their exposed controls.
 

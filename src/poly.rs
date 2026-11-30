@@ -104,6 +104,7 @@ fn expand_frame(g: &mut Graph, frame: Id, group: &Frame) -> Result<(), &'static 
         id: frame | (((MOST + 1) as Id) << SHIFT),
         module: Module::new(Kind::Voices),
         copy: None,
+        stereo: false,
         notes: Some((source, voices)),
     });
     // Where each member is in each copy; the first copy is the original.
@@ -152,6 +153,7 @@ fn expand_frame(g: &mut Graph, frame: Id, group: &Frame) -> Result<(), &'static 
         mapping: Default::default(),
         conversion: Default::default(),
         copy: None,
+        stereo: false,
     }];
     for e in &g.edges {
         let (inside, outside) = (members.contains(&e.to), members.contains(&e.from));

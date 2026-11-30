@@ -27,3 +27,4 @@
 - **Frames:** draw one around boxes (F, or Cmd/Ctrl+G) to handle them as one; C closes it into a box with ports.
 - **Your own modules:** save a frame by name; writing the name in any box brings in a copy.
 - **Poly voices:** set a frame's Voices and a KEYBOARD or PIANO ROLL plays it as up to eight copies. MIDI and computer keys now pass all held notes.
+- **Stereo cables:** two-channel files play in stereo and effects, SAMPLER and GRANULAR keep both sides. Stereo cables are drawn as double lines. Cables of older sketches stay mono until redrawn or ticked.
