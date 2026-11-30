@@ -41,7 +41,8 @@ jobs:
           git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/-----BEGIN PGP SIGNATURE-----/,$d' > release-notes.md
           cat release-notes.md
 
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned: newer Rust versions add warnings, and clippy runs with -D warnings. Raise it on purpose.
+      - uses: dtolnay/rust-toolchain@1.96.1
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2

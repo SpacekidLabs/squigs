@@ -19,7 +19,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned: newer Rust versions add warnings, and clippy runs with -D warnings. Raise it on purpose.
+      - uses: dtolnay/rust-toolchain@1.96.1
         with:
           components: rustfmt, clippy
       # Caches ~/.cargo and target/.
