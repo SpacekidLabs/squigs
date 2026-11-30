@@ -238,7 +238,14 @@ cargo clippy --offline --all-targets -- -D warnings
 open target/Squigs.app
 ```
 
-The dev build is optimized for DSP and omits large debug artifacts. Omit `--dev` for a full release build. The macOS bundle is a local application, not a notarized distribution. Native audio requires a default output device; if unavailable, the editor remains usable with a Retry audio option. Linux additionally requires ALSA and the native window/file-dialog build dependencies.
+The dev build is optimized for DSP, omits large debug artifacts and runs on this Mac's CPU only. For a release build, omit `--dev`:
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin   # once
+./scripts/bundle-macos.sh
+```
+
+This writes a universal `target/Squigs.app` (Apple Silicon + Intel, macOS 11 or later) and `dist/Squigs-<version>-universal.dmg`. The version comes from `Cargo.toml`. The app is ad-hoc signed, not notarized, so macOS asks you to allow it the first time (System Settings → Privacy & Security → Open Anyway). Native audio requires a default output device; if unavailable, the editor remains usable with a Retry audio option. Linux additionally requires ALSA and the native window/file-dialog build dependencies.
 
 ```sh
 cargo run --example export_starter

@@ -1,26 +1,44 @@
 #!/bin/sh
+# Builds Squigs.app as a universal binary (Apple Silicon + Intel) and packages it as
+# dist/Squigs-<version>-universal.dmg. Ad-hoc signed, not notarized.
+# With --dev: a quick debug app for this Mac only, without a DMG.
+#
+# The universal build needs both Rust targets:
+#   rustup target add aarch64-apple-darwin x86_64-apple-darwin
 set -eu
 cd "$(dirname "$0")/.."
 if [ "$(uname -s)" != Darwin ]; then
   echo "This bundle script requires macOS." >&2
   exit 1
 fi
-profile=release
-if [ "${1:-}" = --dev ]; then
-  profile=debug
-  cargo build --locked
-else
-  cargo build --locked --release
-fi
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+min_macos=11.0
 bundle=target/Squigs.app
+
+if [ "${1:-}" = --dev ]; then
+  cargo build --locked
+  binary=target/debug/squigs
+else
+  export MACOSX_DEPLOYMENT_TARGET="$min_macos"
+  for target in aarch64-apple-darwin x86_64-apple-darwin; do
+    cargo build --locked --release --target "$target"
+  done
+  binary=target/squigs-universal
+  lipo -create \
+    target/aarch64-apple-darwin/release/squigs \
+    target/x86_64-apple-darwin/release/squigs \
+    -output "$binary"
+  # Start clean, so files dropped since an earlier build don't end up in the release.
+  rm -rf "$bundle"
+fi
+
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-cp "target/$profile/squigs" "$bundle/Contents/MacOS/Squigs.next"
+cp "$binary" "$bundle/Contents/MacOS/Squigs.next"
 mv -f "$bundle/Contents/MacOS/Squigs.next" "$bundle/Contents/MacOS/Squigs"
 cp assets/Squigs.icns "$bundle/Contents/Resources/Squigs.icns"
-cp assets/Caveat-LICENSE.txt README.md CHEATSHEET.md IMPLEMENTATION.md PARAMETER_RANGES.md "$bundle/Contents/Resources/"
+cp LICENSE assets/Caveat-LICENSE.txt README.md CHEATSHEET.md IMPLEMENTATION.md PARAMETER_RANGES.md "$bundle/Contents/Resources/"
 mkdir -p "$bundle/Contents/Resources/examples"
 cp examples/*.squigs "$bundle/Contents/Resources/examples/"
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 # Squigs opens .squigs sketches and legacy .exaclibre ones; both are JSON.
 cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -35,7 +53,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$version</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>LSMinimumSystemVersion</key><string>$min_macos</string>
 <key>CFBundleDocumentTypes</key><array>
   <dict>
     <key>CFBundleTypeName</key><string>Squigs sketch</string>
@@ -71,5 +89,18 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 codesign --force --sign - "$bundle"
-echo "Created $bundle"
+codesign --verify --deep --strict "$bundle"
+echo "Created $bundle ($(lipo -archs "$bundle/Contents/MacOS/Squigs"))"
+[ "${1:-}" = --dev ] && exit 0
+
+# DMG: the app plus a link to /Applications to drag it onto.
+dmg="dist/Squigs-$version-universal.dmg"
+stage=target/dmg
+rm -rf "$stage" "$dmg"
+mkdir -p dist "$stage"
+cp -R "$bundle" "$stage/"
+ln -s /Applications "$stage/Applications"
+hdiutil create -volname "Squigs $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg" >/dev/null
+rm -rf "$stage"
+echo "Created $dmg"
 
