@@ -526,4 +526,78 @@ mod tests {
         let level = crate::wavetable::tests::unwanted(&out[48_000..], bin);
         assert!(level < -45.0, "{level} dB");
     }
+
+    /// Falls from 1 to 0.36 and 0, so a restart jumps.
+    fn motion(clock: Option<&str>, settings: &str) -> (Engine, Id) {
+        let mut p = Project::empty();
+        let line = p.add(
+            Drawing::Freehand {
+                points: vec![[0.0, 0.0], [150.0, 80.0], [300.0, 125.0]],
+            },
+            INK,
+        );
+        let gain = boxed(&mut p, "GAIN");
+        cable(&mut p, line, gain, Some(Param::Amplitude));
+        if let Some(clock) = clock {
+            let clock = boxed(&mut p, clock);
+            cable(&mut p, clock, line, None);
+        }
+        let drawn = p.element_mut(line).unwrap().line.as_mut().unwrap();
+        drawn.chosen = Some(Role::Motion);
+        drawn.text.push_str(settings);
+        p.update_lines();
+        let graph = Graph::from_project(&p);
+        assert!(graph.warnings.is_empty(), "{:?}", graph.warnings);
+        (Engine::new(&graph, 48_000.0), line)
+    }
+
+    #[test]
+    fn a_motion_plays_once_per_trigger_for_the_length_that_was_set() {
+        // Twice a second, 100 ms long.
+        let (mut engine, line) = motion(Some("CLOCK\n2 Hz"), "\nTIME 100 ms");
+        let out: Vec<f32> = (0..72_000)
+            .map(|_| {
+                engine.sample(true, false);
+                engine.value(line).unwrap()
+            })
+            .collect();
+        for start in [0, 24_000, 48_000] {
+            assert!(out[start + 400] > 0.85, "starts at the top");
+            assert!((out[start + 2400] - 0.36).abs() < 0.03, "halfway");
+            assert!(out[start + 5000] < 0.02, "ends after 4800 samples");
+            assert!(out[start + 20_000] < 0.02, "and stays there");
+        }
+        let (mut engine, line) = motion(Some("CLOCK\n0.1 Hz"), "\nTIME 4 s");
+        for _ in 0..96_000 {
+            engine.sample(true, false);
+        }
+        let halfway = engine.value(line).unwrap();
+        assert!(
+            (halfway - 0.36).abs() < 0.03,
+            "longer than two seconds: {halfway}"
+        );
+    }
+
+    #[test]
+    fn a_motion_loops_and_neither_loops_nor_retriggers_click() {
+        for (clock, settings) in [
+            (None, "\nTIME 50 ms\nLOOP 1"),
+            // Retriggered well before it ends.
+            (Some("CLOCK\n30 Hz"), "\nTIME 60 ms"),
+        ] {
+            let (mut engine, line) = motion(clock, settings);
+            let (mut last, mut largest, mut tops) = (0.0f32, 0.0f32, 0);
+            for _ in 0..24_000 {
+                engine.sample(true, false);
+                let value = engine.value(line).unwrap();
+                largest = largest.max((value - last).abs());
+                if last < 0.6 && value >= 0.6 {
+                    tops += 1;
+                }
+                last = value;
+            }
+            assert!(largest < 0.015, "{settings}: {largest}");
+            assert!(tops >= 9, "{settings}: {tops}");
+        }
+    }
 }

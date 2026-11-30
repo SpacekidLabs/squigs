@@ -1048,16 +1048,32 @@ impl Engine {
                 Kind::LineMotion => {
                     let triggered = v.mods.iter().any(|e| e.parameter == Some(Param::Trigger));
                     let high = m.trigger >= 0.5;
+                    let mut restarted = false;
                     if triggered && high && !s.gate {
                         s.phase = 0.0;
                         s.stage = 1;
+                        restarted = true;
                     } else if !triggered && s.stage == 0 && playing {
                         s.stage = 1;
+                        restarted = true;
                     }
                     s.gate = high;
-                    if let Table::Time(shape) = &v.table {
-                        if s.stage != 0 {
-                            s.held = drawn::read(shape, s.phase);
+                    let shape: &[f32] = match &v.table {
+                        Table::Time(shape) => shape,
+                        _ => &[0.0],
+                    };
+                    if s.stage != 0 {
+                        let value = drawn::read(shape, s.phase);
+                        // A jump, at a retrigger or a loop whose ends differ, fades over
+                        // a few milliseconds instead of clicking.
+                        s.envelope = if restarted || s.stage == 3 {
+                            s.held - value
+                        } else {
+                            s.envelope * (-1.0 / (0.002 * self.rate)).exp()
+                        };
+                        s.held = value + s.envelope;
+                        if s.stage == 3 {
+                            s.stage = 1;
                         }
                     }
                     ports[Output::Phase as usize] = s.phase;
@@ -1067,6 +1083,7 @@ impl Engine {
                             ports[Output::End as usize] = 1.0;
                             if m.looping >= 0.5 {
                                 s.phase -= 1.0;
+                                s.stage = 3;
                             } else {
                                 s.phase = 1.0;
                                 s.stage = 2;

@@ -13,3 +13,4 @@
 - **A straight line is a fader** while it is connected.
 - **Freehand lines become sound when connected.** The cables decide what a line is, the canvas shows it, and the inspector can override it.
 - **Drawn waveforms** play in tune and band-limited.
+- **Drawn motions** play a line once per trigger or looped, 5 ms to 30 s long.

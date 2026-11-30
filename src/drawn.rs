@@ -107,6 +107,10 @@ fn sample(timed: &[(f32, f32)], count: usize, total: f32) -> Vec<f32> {
     let mut i = 0;
     (0..count)
         .map(|n| {
+            if n + 1 == count {
+                // Even a drop straight down at the end is reached.
+                return timed[timed.len() - 1].1;
+            }
             let at = total * n as f32 / (count - 1).max(1) as f32;
             while i + 2 < timed.len() && timed[i + 1].0 < at {
                 i += 1;
