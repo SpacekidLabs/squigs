@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod boards;
 pub mod catalog;
+pub mod chaos;
 pub mod drawn;
 pub mod drums;
 pub mod fft;

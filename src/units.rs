@@ -1,6 +1,7 @@
 //! Self-contained instruments and processors: one state per box, prepared with the
 //! graph, reset in place.
 use crate::{
+    chaos::{ColorNoise, Crackle, Dust, Gendy, Logistic, Lorenz},
     drums::{Hat, Kick, Snare},
     parser::{Kind, Module},
     synth::Synth,
@@ -11,6 +12,12 @@ pub enum Unit {
     Snare(Snare),
     Hat(Hat),
     Synth(Synth),
+    ColorNoise(ColorNoise),
+    Dust(Dust),
+    Crackle(Crackle),
+    Logistic(Logistic),
+    Lorenz(Lorenz),
+    Gendy(Gendy),
 }
 impl Unit {
     pub fn new(kind: Kind, _rate: f32, seed: u32) -> Option<Self> {
@@ -19,6 +26,12 @@ impl Unit {
             Kind::Snare => Self::Snare(Snare::new(seed)),
             Kind::Hat => Self::Hat(Hat::new(seed)),
             Kind::Synth => Self::Synth(Synth::default()),
+            Kind::ColorNoise => Self::ColorNoise(ColorNoise::new(seed)),
+            Kind::Dust => Self::Dust(Dust::new(seed)),
+            Kind::Crackle => Self::Crackle(Crackle::default()),
+            Kind::Logistic => Self::Logistic(Logistic::default()),
+            Kind::Lorenz => Self::Lorenz(Lorenz::default()),
+            Kind::Gendy => Self::Gendy(Gendy::new(seed)),
             _ => return None,
         })
     }
@@ -28,14 +41,26 @@ impl Unit {
             Self::Snare(unit) => *unit = Snare::new(seed),
             Self::Hat(unit) => *unit = Hat::new(seed),
             Self::Synth(unit) => *unit = Synth::default(),
+            Self::ColorNoise(unit) => *unit = ColorNoise::new(seed),
+            Self::Dust(unit) => *unit = Dust::new(seed),
+            Self::Crackle(unit) => *unit = Crackle::default(),
+            Self::Logistic(unit) => *unit = Logistic::default(),
+            Self::Lorenz(unit) => *unit = Lorenz::default(),
+            Self::Gendy(unit) => *unit = Gendy::new(seed),
         }
     }
-    pub fn process(&mut self, input: f32, m: &Module, rate: f32) -> f32 {
+    pub fn process(&mut self, input: f32, m: &Module, rate: f32, ports: &mut [f32]) -> f32 {
         match self {
             Self::Kick(unit) => unit.process(input, m, rate),
             Self::Snare(unit) => unit.process(input, m, rate),
             Self::Hat(unit) => unit.process(input, m, rate),
             Self::Synth(unit) => unit.process(m, rate),
+            Self::ColorNoise(unit) => unit.process(m, rate),
+            Self::Dust(unit) => unit.process(m, rate, ports),
+            Self::Crackle(unit) => unit.process(m, rate),
+            Self::Logistic(unit) => unit.process(m, rate),
+            Self::Lorenz(unit) => unit.process(m, rate, ports),
+            Self::Gendy(unit) => unit.process(m, rate),
         }
     }
 }

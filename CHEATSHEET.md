@@ -4,7 +4,7 @@ Open **Modules** in the sidebar in the app for the searchable, click-to-place dr
 
 Draw a rectangle, put the module name on the first nonblank line, and connect it to another box with an arrow. Parameters go on separate lines. Click **Play** to listen.
 
-## 73 working modules
+## 79 working modules
 
 ### Sequencing & timing
 
@@ -42,6 +42,10 @@ Draw a rectangle, put the module name on the first nonblank line, and connect it
 | KICK | A bass drum. Send it a trigger or gate and it sounds. | Body or Trigger: a rising edge through 0.5 strikes; Velocity 0–1 is read then. Frequency is where the pitch ends, Depth 0–1 how far it falls; Decay to −60 dB; Drive; Gain. | BASS DRUM |
 | SNARE | A snare drum: two tones and a burst of wires. | Body or Trigger strikes; Velocity. Frequency and Decay; Mix from tone (0) to wires (1); Brightness 0–1 of the wires; Gain. | SNARE DRUM |
 | HAT | A hi-hat. A short Decay is closed, a long one open. | Body or Trigger strikes; Velocity. Frequency of the metal, Decay, Brightness 0–1; Gain. | HIHAT, HI-HAT |
+| COLOR NOISE | Noise from dark to bright: brown, pink, white. | Brightness −1 brown · 0 pink · 1 white, and everything between; Frequency new values per second; Gain. | COLOUR NOISE, PINK NOISE |
+| DUST | Single impulses at random moments. Its Trigger output strikes things. | Density: impulses per second, 0–5000. Out gives impulses of random height, Trigger 1 ms pulses. | — |
+| CRACKLE | A chaotic map that hisses, then crackles. | Frequency: steps per second; Depth 0–1 from calm to violent; Gain. | — |
+| GENDY | A wave whose corners wander: stochastic synthesis after Xenakis. | Frequency; Depth 0–1 how far heights step each time round; Spread 0–1 how far distances step (pitch wanders); Gain. | STOCHASTIC |
 | SAMPLER | Drop audio onto this module. Trigger a one-shot or loop a sample region with pitch and reverse playback. | Trigger / Reset restart; Position sets sample start; End sets region end; Speed signed; Semitones ±48; Loop; Gain. End pulses at region boundaries. With Trigger patched, waits for an edge. | SAMPLE |
 | GRANULAR | Drop audio onto this module. Overlap windowed grains for clouds, frozen textures and independent pitch and scan speed. | Position; Speed scans independently of Semitones; Grain size 5–500 ms; Density 1–100 grains/s; Spread 0–1; Gate stops new grains; Trigger / Reset restart; Loop; Gain. Up to 32 grains, mono. | GRAINS |
 | TEXT | Readable text with a Unicode output; connect its body output to TTS for speech. | Position 0–1, Speed, Loop, Reset, Gain. Text is all non-parameter lines after TEXT. | TEXT FILE |
@@ -188,6 +192,53 @@ HAT
 FREQ 400
 DECAY 120 ms
 BRIGHTNESS 0.5
+```
+
+### COLOR NOISE
+
+```text
+COLOR NOISE
+BRIGHTNESS 0
+```
+
+### DUST
+
+```text
+DUST
+DENSITY 20
+```
+
+### CRACKLE
+
+```text
+CRACKLE
+8000 Hz
+DEPTH 0.6
+```
+
+### LOGISTIC
+
+```text
+LOGISTIC
+8 Hz
+DEPTH 0.9
+```
+
+### LORENZ
+
+```text
+LORENZ
+1 Hz
+DEPTH 0.6
+```
+
+### GENDY
+
+```text
+GENDY
+110 Hz
+DEPTH 0.1
+SPREAD 0.2
 ```
 
 ### SAMPLER

@@ -74,6 +74,12 @@ pub enum Kind {
     Snare,
     Hat,
     Synth,
+    ColorNoise,
+    Dust,
+    Crackle,
+    Logistic,
+    Lorenz,
+    Gendy,
     LineWave,
     LineMotion,
     LineFilter,
@@ -157,6 +163,12 @@ impl Kind {
             Self::Snare => "Snare drum",
             Self::Hat => "Hi-hat",
             Self::Synth => "Synth voice",
+            Self::ColorNoise => "Coloured noise",
+            Self::Dust => "Random impulses",
+            Self::Crackle => "Chaotic crackle",
+            Self::Logistic => "Logistic map",
+            Self::Lorenz => "Lorenz attractor",
+            Self::Gendy => "Stochastic wave",
             Self::LineWave => "Drawn waveform",
             Self::LineMotion => "Drawn envelope or motion",
             Self::LineFilter => "Drawn filter",
@@ -167,6 +179,8 @@ impl Kind {
     pub fn outputs(self) -> &'static [Output] {
         match self {
             Self::Pan => &[Output::Main, Output::Left, Output::Right],
+            Self::Lorenz => &[Output::Main, Output::Left, Output::Right],
+            Self::Dust => &[Output::Main, Output::Trigger],
             Self::PianoRoll => &PIANO_OUTPUTS,
             Self::Keyboard => &[
                 Output::Main,
@@ -219,6 +233,7 @@ impl Kind {
             Output::Main => match self {
                 Self::Keyboard | Self::PianoRoll | Self::Transpose => "Pitch Hz",
                 Self::Pan => "Stereo",
+                Self::Lorenz => "X",
                 Self::ImageFile | Self::Picture => "Light",
                 Self::TextFx => "0…1",
                 Self::TextFile => "Code",
@@ -268,6 +283,8 @@ impl Kind {
             Output::Row6 => "Row 6",
             Output::Row7 => "Row 7",
             Output::Row8 => "Row 8",
+            Output::Left if self == Self::Lorenz => "Y",
+            Output::Right if self == Self::Lorenz => "Z",
             Output::Left => "Left",
             Output::Right => "Right",
             Output::Velocity => "Velocity",
@@ -297,6 +314,12 @@ impl Kind {
                 | Self::Keyboard
                 | Self::PianoRoll
                 | Self::Synth
+                | Self::ColorNoise
+                | Self::Dust
+                | Self::Crackle
+                | Self::Logistic
+                | Self::Lorenz
+                | Self::Gendy
                 | Self::LineWave
                 | Self::LineMotion
         )
@@ -368,6 +391,10 @@ impl Kind {
                 Frequency, Gate, Velocity, Width, Cutoff, Resonance, Depth, Attack, Decay, Sustain,
                 Release, Amplitude,
             ],
+            Self::ColorNoise => &[Frequency, Brightness, Amplitude],
+            Self::Dust => &[Density, Amplitude],
+            Self::Crackle | Self::Logistic | Self::Lorenz => &[Frequency, Depth, Amplitude],
+            Self::Gendy => &[Frequency, Depth, Spread, Amplitude],
             Self::LineMotion => &[Trigger, Time, Loop, Amplitude],
             Self::LineFilter | Self::LineSpectrum => &[Mix, Amplitude],
             Self::LineShape => &[Drive, Amplitude],
@@ -947,6 +974,7 @@ impl Param {
             Self::Scramble => 0.0..=1.0,
             Self::EndPosition | Self::Spread => 0.0..=1.0,
             Self::GrainSize => 0.005..=0.5,
+            Self::Density if kind == Kind::Dust => 0.0..=5000.0,
             Self::Density => 1.0..=100.0,
             Self::Depth
             | Self::Mix
@@ -1254,9 +1282,23 @@ impl Module {
                 Kind::Snare => 180.0,
                 Kind::Hat => 400.0,
                 Kind::Reduce => 4000.0,
+                Kind::ColorNoise => 20000.0,
+                Kind::Crackle => 8000.0,
+                Kind::Logistic => 8.0,
+                Kind::Lorenz => 1.0,
+                Kind::Gendy => 110.0,
                 _ => 220.0,
             },
-            amplitude: if matches!(kind, Kind::Osc | Kind::Noise | Kind::LineWave | Kind::Synth) {
+            amplitude: if matches!(
+                kind,
+                Kind::Osc
+                    | Kind::Noise
+                    | Kind::LineWave
+                    | Kind::Synth
+                    | Kind::ColorNoise
+                    | Kind::Crackle
+                    | Kind::Gendy
+            ) {
                 0.3
             } else {
                 1.0
@@ -1367,7 +1409,11 @@ impl Module {
             left_input: 0.0,
             right_input: 0.0,
             speed: 1.0,
-            depth: 0.6,
+            depth: match kind {
+                Kind::Logistic => 0.9,
+                Kind::Gendy => 0.1,
+                _ => 0.6,
+            },
             end_position: 1.0,
             grain_size: 0.08,
             density: 20.0,
@@ -1477,6 +1523,12 @@ pub fn parse(text: &str) -> Option<Module> {
         "SNARE" | "SNARE DRUM" => Kind::Snare,
         "HAT" | "HIHAT" | "HI-HAT" => Kind::Hat,
         "SYNTH" | "SYNTH VOICE" => Kind::Synth,
+        "COLOR NOISE" | "COLOUR NOISE" | "PINK NOISE" => Kind::ColorNoise,
+        "DUST" => Kind::Dust,
+        "CRACKLE" => Kind::Crackle,
+        "LOGISTIC" | "LOGISTIC MAP" => Kind::Logistic,
+        "LORENZ" => Kind::Lorenz,
+        "GENDY" | "STOCHASTIC" => Kind::Gendy,
         // Settings of drawn lines; a box with this name has no drawing and stays silent.
         "LINE WAVE" => Kind::LineWave,
         "LINE MOTION" => Kind::LineMotion,
@@ -1603,7 +1655,10 @@ pub fn parse(text: &str) -> Option<Module> {
             "DEPTH" => m.depth = v.clamp(0.0, 1.0),
             "END" => m.end_position = v.clamp(0.0, 1.0),
             "GRAINSIZE" | "GRAIN" => m.grain_size = v.clamp(0.005, 0.5),
-            "DENSITY" => m.density = v.clamp(1.0, 100.0),
+            "DENSITY" => {
+                let range = Param::Density.edit_range(kind);
+                m.density = v.clamp(*range.start(), *range.end());
+            }
             "FRAMERATE" => m.frame_rate = v,
             "FREEZE" => m.freeze = v,
             "SHIFTX" => m.shift_x = v,

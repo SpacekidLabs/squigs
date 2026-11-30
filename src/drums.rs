@@ -170,7 +170,7 @@ impl Hat {
 
 #[cfg(test)]
 mod tests {
-    use crate::{parser, units::Unit};
+    use crate::{parser, parser::OUTPUTS, units::Unit};
 
     /// Plays a label with triggers at the given samples.
     fn play(label: &str, triggers: &[usize], samples: usize, rate: f32) -> Vec<f32> {
@@ -179,7 +179,7 @@ mod tests {
         (0..samples)
             .map(|i| {
                 let high = triggers.iter().any(|t| (*t..t + 40).contains(&i));
-                unit.process(high as u8 as f32, &m, rate)
+                unit.process(high as u8 as f32, &m, rate, &mut [0.0; OUTPUTS])
             })
             .collect()
     }

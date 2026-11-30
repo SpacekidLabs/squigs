@@ -253,7 +253,12 @@ mod tests {
         for note in 0..40 {
             for i in 0..1500 {
                 let on = i > 333;
-                let x = unit.process(0.0, &m(on as u8 as f32, [1.0, 0.2][note % 2]), 48_000.0);
+                let x = unit.process(
+                    0.0,
+                    &m(on as u8 as f32, [1.0, 0.2][note % 2]),
+                    48_000.0,
+                    &mut [0.0; OUTPUTS],
+                );
                 assert!((x - last).abs() < 0.04, "{}", (x - last).abs());
                 last = x;
             }

@@ -1100,13 +1100,22 @@ impl Engine {
                     s.phase = (p + dt).rem_euclid(1.0);
                     x * m.amplitude
                 }
-                Kind::Kick | Kind::Snare | Kind::Hat | Kind::Synth => {
+                Kind::Kick
+                | Kind::Snare
+                | Kind::Hat
+                | Kind::Synth
+                | Kind::ColorNoise
+                | Kind::Dust
+                | Kind::Crackle
+                | Kind::Logistic
+                | Kind::Lorenz
+                | Kind::Gendy => {
                     m.gate = gate as u8 as f32;
                     m.wave = v.target.wave;
                     s.unit
                         .as_mut()
                         .expect("unit prepared with voice")
-                        .process(input, &m, self.rate)
+                        .process(input, &m, self.rate, &mut ports)
                 }
                 Kind::LineWave => {
                     let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;

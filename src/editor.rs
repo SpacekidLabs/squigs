@@ -5227,6 +5227,9 @@ fn parameter_scale(kind: Kind, param: Param) -> Option<f32> {
                     | Kind::Kick
                     | Kind::Snare
                     | Kind::Hat
+                    | Kind::Gendy
+                    | Kind::ColorNoise
+                    | Kind::Crackle
             ) {
                 10.0
             } else {
@@ -5237,6 +5240,7 @@ fn parameter_scale(kind: Kind, param: Param) -> Option<f32> {
         Param::Time | Param::Attack | Param::Decay | Param::Release | Param::GrainSize => {
             Some(0.01)
         }
+        Param::Density if kind == Kind::Dust => Some(10.0),
         Param::Density => Some(1.0),
         Param::Threshold if kind != Kind::Compare => Some(0.001),
         Param::Resonance => Some(0.1),
