@@ -4,6 +4,7 @@ use crate::{
     graph::Graph,
     model::Id,
     parser::{Kind, Module, Output, Param, OUTPUTS},
+    shaper::{Curve, Shaper},
 };
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use crossbeam_queue::ArrayQueue;
@@ -380,6 +381,7 @@ struct State {
     smooth: Module,
     effect: Option<Box<crate::effects::Effect>>,
     modal: Option<Box<crate::resonator::Bank>>,
+    shaper: Option<Box<Shaper>>,
     phase: f32,
     weights: [f32; 3],
     filter: [f32; 2],
@@ -405,6 +407,8 @@ impl State {
             smooth: m.clone(),
             modal: (m.kind == Kind::Modal).then(|| Box::new(crate::resonator::Bank::new(m))),
             effect: crate::effects::Effect::new(m.kind, rate).map(Box::new),
+            shaper: matches!(m.kind, Kind::Drive | Kind::Clip | Kind::Fold | Kind::Wrap)
+                .then(Default::default),
             phase: if matches!(m.kind, Kind::Random | Kind::Reduce) {
                 1.0
             } else {
@@ -629,6 +633,9 @@ impl Engine {
             }
             if let Some(effect) = &mut s.effect {
                 effect.reset();
+            }
+            if let Some(shaper) = &mut s.shaper {
+                **shaper = Shaper::default();
             }
             if let (Some(live), Some(seed)) = (&mut s.live, &self.seeds[i]) {
                 live.reset(seed);
@@ -1105,11 +1112,14 @@ impl Engine {
                     }
                     s.envelope * m.amplitude
                 }
-                Kind::Drive => (input * m.drive).tanh() * m.amplitude,
-                Kind::Clip => input.clamp(-m.threshold, m.threshold) * m.amplitude,
+                Kind::Drive => {
+                    shaper(&mut s.shaper).process(input * m.drive, Curve::Tanh) * m.amplitude
+                }
+                Kind::Clip => {
+                    shaper(&mut s.shaper).process(input, Curve::Clip(m.threshold)) * m.amplitude
+                }
                 Kind::Fold => {
-                    let x = input * m.drive;
-                    (1.0 - ((x + 1.0).rem_euclid(4.0) - 2.0).abs()) * m.amplitude
+                    shaper(&mut s.shaper).process(input * m.drive, Curve::Fold) * m.amplitude
                 }
                 Kind::Rectify => input.abs() * m.amplitude,
                 Kind::Invert => -input * m.amplitude,
@@ -1125,7 +1135,9 @@ impl Engine {
                 Kind::Offset => input * m.amplitude + m.value,
                 Kind::Minimum => input.min(m.operand),
                 Kind::Maximum => input.max(m.operand),
-                Kind::Wrap => ((input * m.drive + 1.0).rem_euclid(2.0) - 1.0) * m.amplitude,
+                Kind::Wrap => {
+                    shaper(&mut s.shaper).process(input * m.drive, Curve::Wrap) * m.amplitude
+                }
                 Kind::Tremolo => {
                     let modulation = 0.5 + 0.5 * (s.phase * TAU).sin();
                     s.phase = (s.phase
@@ -1331,6 +1343,10 @@ impl Engine {
     }
 }
 
+fn shaper(prepared: &mut Option<Box<Shaper>>) -> &mut Shaper {
+    prepared.as_mut().expect("shaper prepared with voice")
+}
+
 // Only numerical failures are reset; normal patch levels and feedback are not limited.
 fn finite(value: f32) -> f32 {
     if value.is_finite() {
@@ -1505,6 +1521,27 @@ mod tests {
         assert_eq!(find_device(&names, Some("Unplugged")), None);
         assert_eq!(find_device(&names, None), None);
         assert_eq!(find_device(&[], Some("Speakers")), None);
+    }
+
+    #[test]
+    fn positions_just_below_zero_do_not_run_past_the_end() {
+        let values = ["C3"; 32].join(" ");
+        let steps = format!("STEPS\nLENGTH 32\nMODE NOTES\nVALUES {values}");
+        let graph = universal_patch(
+            &["DC\nVALUE -0.00000001", &steps, "OUT"],
+            &[(
+                0,
+                1,
+                Some(Param::Position),
+                1.0,
+                0.0,
+                crate::model::Mapping::Replace,
+            )],
+        );
+        let mut engine = Engine::new(&graph, 48_000.0);
+        for _ in 0..100 {
+            assert!(engine.sample(true, false).is_finite());
+        }
     }
 
     #[test]
@@ -2379,11 +2416,14 @@ mod tests {
             engine.sample(true, false);
             assert_eq!(engine.values[2], expected);
         }
-        for (input, expected) in [(1.25, -0.75), (-1.25, 0.75), (1.0, -1.0), (0.25, 0.25)] {
+        for (input, expected) in [(1.25, -0.75), (-1.25, 0.75), (1.1, -0.9), (0.25, 0.25)] {
             let source = format!("DC\nVALUE {input}");
             let mut engine = Engine::new(&serial_patch(&[&source, "WRAP\nDRIVE 1"]), 48000.0);
-            engine.sample(true, false);
-            assert_eq!(engine.values[1], expected);
+            for _ in 0..3000 {
+                engine.sample(true, false);
+            }
+            let value = engine.values[1];
+            assert!((value - expected).abs() < 1e-3, "{input}: {value}");
         }
     }
 

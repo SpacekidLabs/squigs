@@ -4933,7 +4933,7 @@ impl Editor {
                             ui.label("Multiple signal inputs sum. Parameter value = base + sum(source × amount + offset). Frequency and cutoff also offer explicit octave mapping. External modulation runs at audio rate without base-value smoothing.");
                             ui.label("Connect CLOCK, audio, or any other signal to ADSR Gate. Values ≥ 0.5 open it. HOLD Gate captures on rising edges; without a Gate cable HOLD uses its own rate. Any signal may go to OUT, including LFOs and envelopes.");
                             ui.label("Self-loops and nested feedback are supported. z⁻¹ marks a one-sample causal boundary. Choose 1 sample on a different cable to move it. Feedback has no implicit attenuation or saturation. GAIN, DRIVE and CLIP are explicit processing choices; speaker protection happens only after OUT.");
-                            ui.label(egui::RichText::new("Mono prototype · delay memory up to 2 seconds · no zero-delay algebraic loop solver · simple distortion without oversampling").size(11.0).color(MUTED));
+                            ui.label(egui::RichText::new("Mono prototype · delay memory up to 2 seconds · no zero-delay algebraic loop solver · distortion 4× oversampled").size(11.0).color(MUTED));
                         }
                     }
                 });

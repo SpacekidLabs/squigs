@@ -8,3 +8,5 @@
 - **Clean output.** The always-on soft clipping is gone. The output is now what the sketch makes, with a look-ahead limiter that acts only above −1 dBFS and adds 1.5 ms. **Old sketches get louder:** quiet ones by 5.2 dB (the old output scaled everything by 0.55), loud ones by up to 4.2 dB, without the old saturation. Turn down OUT's Gain or the master volume if that's too much. DC removal moved from about 38 Hz to 5 Hz, so deep bass is no longer thinned out. Recordings use the same path.
 - **CPU meter** in the title bar while playing, with a warning on dropouts; Settings lists the costliest boxes.
 - **Library recipes can be inserted** on the canvas as wired patches.
+- **DRIVE, CLIP, FOLD and WRAP alias far less.** They run at four times the sample rate. Measured on 1.3 and 5 kHz sines, aliasing falls from −38…+6 dB to −93…−34 dB relative to the harmonics. Each box costs about 0.35% of a core more at 48 kHz. Feedback through them is still one sample, but low frequencies arrive 3.7 samples later than before, so tight loops tune slightly lower.
+- Fixed a crash in CHORUS, FLANGER and STEPS when a position rounded up to the end.

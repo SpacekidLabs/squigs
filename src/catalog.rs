@@ -139,7 +139,7 @@ pub const MODULES: &[Entry] = &[
         category: "Shaping & effects",
         description: "Wrap an overdriven signal into a repeating bipolar range for sharp digital harmonics.",
         example: "WRAP\nDRIVE 2\nGAIN 0.5",
-        parameters: "Output = wrap(input × Drive, −1…1) × Gain; upper endpoint wraps to −1. Discontinuous and not oversampled.",
+        parameters: "Output = wrap(input × Drive, −1…1) × Gain; upper endpoint wraps to −1. 4× oversampled; delays by 3.7 samples.",
         aliases: "WAVEWRAP, WAVE WRAPPER",
     },
 
@@ -393,7 +393,7 @@ pub const MODULES: &[Entry] = &[
         category: "Shaping & effects",
         description: "Soft saturation for warmth and grit.",
         example: "DRIVE\nDRIVE 3\nGAIN 0.5",
-        parameters: "signed DRIVE · signed GAIN",
+        parameters: "signed DRIVE · signed GAIN · 4× oversampled, 3.7 samples delay",
         aliases: "OVERDRIVE, SATURATE",
     },
     Entry {
@@ -402,7 +402,7 @@ pub const MODULES: &[Entry] = &[
         category: "Shaping & effects",
         description: "Chop peaks at an adjustable threshold.",
         example: "CLIP\nTHRESHOLD 0.2",
-        parameters: "THRESHOLD 0.0001–100 · signed GAIN",
+        parameters: "THRESHOLD 0.0001–100 · signed GAIN · 4× oversampled, 3.7 samples delay",
         aliases: "CLIPPER",
     },
     Entry {
@@ -411,7 +411,7 @@ pub const MODULES: &[Entry] = &[
         category: "Shaping & effects",
         description: "Fold waves back on themselves for new harmonics.",
         example: "FOLD\nDRIVE 5\nGAIN 0.4",
-        parameters: "signed DRIVE · signed GAIN",
+        parameters: "signed DRIVE · signed GAIN · 4× oversampled, 3.7 samples delay",
         aliases: "WAVEFOLDER",
     },
     Entry {

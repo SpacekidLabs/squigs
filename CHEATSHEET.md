@@ -70,13 +70,13 @@ Draw a rectangle, put the module name on the first nonblank line, and connect it
 | REVERB | Damped parallel combs and all-pass diffusion create a reverberant tail. | Release 0.05–10 s is nominal low-frequency 60 dB decay time. Cutoff damps high frequencies; Mix and Gain. Mono algorithmic reverb. | REVERBERATOR |
 | TREMOLO | Sine-wave amplitude modulation for pulsing textures. | Rate in Hz (signed); Mix is depth, 0 dry and 1 full modulation; signed Gain. | TREM |
 | NOISEGATE | Attenuate quiet signals with a peak detector and smooth opening and closing. | Threshold is linear amplitude. Attack opens the gate; Release controls detector decay and closing. No lookahead. | NOISE GATE |
-| WRAP | Wrap an overdriven signal into a repeating bipolar range for sharp digital harmonics. | Output = wrap(input × Drive, −1…1) × Gain; upper endpoint wraps to −1. Discontinuous and not oversampled. | WAVEWRAP, WAVE WRAPPER |
+| WRAP | Wrap an overdriven signal into a repeating bipolar range for sharp digital harmonics. | Output = wrap(input × Drive, −1…1) × Gain; upper endpoint wraps to −1. 4× oversampled; delays by 3.7 samples. | WAVEWRAP, WAVE WRAPPER |
 | COMPRESSOR | Peak-envelope compressor with attack, release, ratio and makeup gain. | Threshold is linear amplitude (0.25 ≈ −12 dBFS), Ratio 1…64, Attack/Release seconds, Gain is makeup gain. Level output is the applied gain reduction factor (1 = unchanged). No lookahead; transients can pass. | COMP |
 | REDUCE | Hold audio samples at a lower rate for crunchy digital aliasing. | Absolute Rate 0–20,000 Hz; zero freezes the last sample. Signed Gain. Pair with CRUSH for bit and rate reduction. | DOWNSAMPLE, DECIMATE |
 | DELAY | Echoes with a little memory. | TIME one sample–2 s · signed FEEDBACK · MIX 0–1 | — |
-| DRIVE | Soft saturation for warmth and grit. | signed DRIVE · signed GAIN | OVERDRIVE, SATURATE |
-| CLIP | Chop peaks at an adjustable threshold. | THRESHOLD 0.0001–100 · signed GAIN | CLIPPER |
-| FOLD | Fold waves back on themselves for new harmonics. | signed DRIVE · signed GAIN | WAVEFOLDER |
+| DRIVE | Soft saturation for warmth and grit. | signed DRIVE · signed GAIN · 4× oversampled, 3.7 samples delay | OVERDRIVE, SATURATE |
+| CLIP | Chop peaks at an adjustable threshold. | THRESHOLD 0.0001–100 · signed GAIN · 4× oversampled, 3.7 samples delay | CLIPPER |
+| FOLD | Fold waves back on themselves for new harmonics. | signed DRIVE · signed GAIN · 4× oversampled, 3.7 samples delay | WAVEFOLDER |
 | CRUSH | Reduce amplitude resolution for digital texture. | BITS 1–24 · signed GAIN | BITCRUSH, BITCRUSHER |
 | RING | Multiply audio by an internal sine for metallic tones. | ±20,000 Hz · signed GAIN | RINGMOD, RING MOD |
 

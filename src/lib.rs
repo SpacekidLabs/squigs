@@ -16,6 +16,7 @@ pub mod speech;
 pub mod instruments;
 
 mod effects;
+pub mod shaper;
 
 pub mod sampler;
 
