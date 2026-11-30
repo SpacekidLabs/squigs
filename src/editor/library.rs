@@ -736,6 +736,17 @@ impl Editor {
                 );
             }
         }
+        // Taking a payload of the wrong type would still consume it.
+        let recipe = egui::DragAndDrop::has_payload_of_type::<RecipeDrag>(ctx)
+            .then(|| response.dnd_release_payload::<RecipeDrag>())
+            .flatten();
+        if let Some(recipe) = recipe {
+            let point = ctx.input(|i| i.pointer.interact_pos());
+            let point = point.map(|p| self.world(p));
+            self.gesture = None;
+            self.press_origin = None;
+            self.insert_recipe(recipe.0, point);
+        }
         if let Some(file) = response.dnd_release_payload::<FileDrag>() {
             let point = self.world(
                 ctx.input(|i| i.pointer.interact_pos())

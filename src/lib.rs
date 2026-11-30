@@ -5,6 +5,7 @@ pub mod limiter;
 pub mod model;
 pub mod parser;
 pub mod project;
+pub mod recipes;
 pub mod recording;
 
 pub mod sequence;

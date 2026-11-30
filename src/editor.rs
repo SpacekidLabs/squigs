@@ -157,6 +157,9 @@ enum Gesture {
     },
 }
 
+/// A recipe being dragged from the Library.
+struct RecipeDrag(&'static str);
+
 enum InlineTarget {
     Parameter(Param),
     Step(usize),
@@ -1313,12 +1316,73 @@ impl Editor {
                     .size(11.0)
                     .color(MUTED),
             );
+            let mut insert = None;
             for (title, recipe) in catalog::RECIPES {
                 egui::CollapsingHeader::new(*title).show(ui, |ui| {
                     ui.label(*recipe);
+                    let button = ui
+                        .add(egui::Button::new("Insert patch").sense(Sense::click_and_drag()))
+                        .on_hover_text("Click to insert, or drag onto the canvas");
+                    button.dnd_set_drag_payload(RecipeDrag(title));
+                    if button.clicked() {
+                        insert = Some(*title);
+                    }
                 });
             }
+            if let Some(title) = insert {
+                self.insert_recipe(title, None);
+            }
         });
+    }
+    /// Adds a recipe as one undo step, centered on `point` (or the view) and moved to
+    /// free space below if something is there.
+    fn insert_recipe(&mut self, title: &str, point: Option<Point>) {
+        let Some(patch) = squigs::recipes::build(title) else {
+            return;
+        };
+        self.close_inspector();
+        let before = self.project.clone();
+        let rects = |p: &Project| -> Vec<Rect> {
+            p.elements
+                .iter()
+                .filter_map(|e| match &e.drawing {
+                    Drawing::Rectangle { position, size, .. } => Some(Rect::from_min_size(
+                        Pos2::from(*position),
+                        Vec2::from(*size),
+                    )),
+                    Drawing::Text { position, text } => {
+                        let width = text.lines().map(|l| l.chars().count()).max().unwrap_or(0);
+                        Some(Rect::from_min_size(
+                            Pos2::from(*position),
+                            Vec2::new(
+                                width as f32 * e.font_size * 0.5,
+                                text.lines().count() as f32 * e.font_size * 1.3,
+                            ),
+                        ))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        // Room for the parameter boxes above each module.
+        let added = rects(&patch)
+            .into_iter()
+            .fold(Rect::NOTHING, |a, b| a.union(b))
+            .expand2(Vec2::new(30.0, 60.0));
+        let center = point.unwrap_or_else(|| self.world(self.canvas.center()));
+        let mut delta = Pos2::from(center) - added.center();
+        let existing = rects(&self.project);
+        while let Some(hit) = existing
+            .iter()
+            .find(|r| r.intersects(added.translate(delta)))
+        {
+            delta.y = hit.bottom() + 1.0 - added.top();
+        }
+        let ids = self.project.merge(patch, [delta.x, delta.y]);
+        self.history.record(before, &self.project);
+        self.tool = Tool::Select;
+        self.selection = ids.into_iter().collect();
+        self.sync_graph();
     }
 
     fn settings_ui(&mut self, ui: &mut egui::Ui) {
@@ -3323,22 +3387,13 @@ impl Editor {
         let before = self.project.clone();
         self.selection.clear();
         if let Some(mut clip) = clip {
-            let mut map = HashMap::new();
-            for e in &clip.elements {
-                map.insert(e.id, self.project.next_id);
-                self.project.next_id += 1;
-            }
-            for e in &mut clip.elements {
-                e.id = map[&e.id];
-                e.translate([28.0, 28.0]);
-                if let Drawing::Arrow { from, to } = &mut e.drawing {
-                    from.attached = from.attached.and_then(|id| map.get(&id).copied());
-                    to.attached = to.attached.and_then(|id| map.get(&id).copied());
-                }
-                self.selection.insert(e.id);
-            }
-            self.clipboard = Some(clip.clone());
-            self.project.elements.extend(clip.elements);
+            let ids = self.project.merge(clip.clone(), [28.0, 28.0]);
+            self.selection.extend(ids);
+            // Pasting again moves on from here.
+            clip.elements
+                .iter_mut()
+                .for_each(|e| e.translate([28.0, 28.0]));
+            self.clipboard = Some(clip);
         } else if let Some(text) = text.filter(|s| !s.is_empty() && s.len() <= 10000) {
             let position = self.world(
                 ctx.input(|i| i.pointer.hover_pos())
@@ -6751,6 +6806,42 @@ mod tests {
         assert!(e.selection.contains(&4));
         assert!(!e.focus_text);
     }
+    #[test]
+    fn recipes_are_inserted_wired_in_free_space_and_undone_in_one_step() {
+        let mut e = editor();
+        e.project = Project::sequencing_board();
+        e.saved = e.project.clone();
+        let original = e.project.clone();
+        for (title, _) in catalog::RECIPES {
+            e.insert_recipe(title, Some([400.0, 450.0]));
+        }
+        assert_eq!(
+            e.project.elements[..original.elements.len()],
+            original.elements
+        );
+        let graph = Graph::from_project(&e.project);
+        assert!(graph.warnings.is_empty());
+        let boxes: Vec<_> = e
+            .project
+            .elements
+            .iter()
+            .filter_map(|e| match &e.drawing {
+                Drawing::Rectangle { position, size, .. } => Some(Rect::from_min_size(
+                    Pos2::from(*position),
+                    Vec2::from(*size),
+                )),
+                _ => None,
+            })
+            .collect();
+        for (i, a) in boxes.iter().enumerate() {
+            assert!(boxes[..i].iter().all(|b| !a.intersects(*b)), "{a:?}");
+        }
+        for _ in catalog::RECIPES {
+            e.undo();
+        }
+        assert_eq!(e.project, original);
+    }
+
     #[test]
     fn catalog_placement_creates_real_modules_and_is_undoable() {
         let mut e = editor();

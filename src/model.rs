@@ -706,6 +706,30 @@ impl Project {
         });
         id
     }
+    /// Adds everything in `other`, moved by `delta`, under fresh IDs. Cables inside it
+    /// stay connected; nothing already here changes. Returns the new IDs.
+    pub fn merge(&mut self, mut other: Project, delta: Point) -> Vec<Id> {
+        let map: std::collections::HashMap<_, _> = other
+            .elements
+            .iter()
+            .map(|e| {
+                let id = self.next_id;
+                self.next_id += 1;
+                (e.id, id)
+            })
+            .collect();
+        for e in &mut other.elements {
+            e.id = map[&e.id];
+            e.translate(delta);
+            if let Drawing::Arrow { from, to } = &mut e.drawing {
+                from.attached = from.attached.and_then(|id| map.get(&id).copied());
+                to.attached = to.attached.and_then(|id| map.get(&id).copied());
+            }
+        }
+        let ids = other.elements.iter().map(|e| e.id).collect();
+        self.elements.extend(other.elements);
+        ids
+    }
     pub fn element(&self, id: Id) -> Option<&Element> {
         self.elements.iter().find(|e| e.id == id)
     }

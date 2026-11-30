@@ -7,3 +7,4 @@
 - **Master volume and choice of output device** in Settings. Recordings are taken before the volume.
 - **Clean output.** The always-on soft clipping is gone. The output is now what the sketch makes, with a look-ahead limiter that acts only above −1 dBFS and adds 1.5 ms. **Old sketches get louder:** quiet ones by 5.2 dB (the old output scaled everything by 0.55), loud ones by up to 4.2 dB, without the old saturation. Turn down OUT's Gain or the master volume if that's too much. DC removal moved from about 38 Hz to 5 Hz, so deep bass is no longer thinned out. Recordings use the same path.
 - **CPU meter** in the title bar while playing, with a warning on dropouts; Settings lists the costliest boxes.
+- **Library recipes can be inserted** on the canvas as wired patches.
