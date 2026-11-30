@@ -300,7 +300,8 @@ impl Sequencer {
                     self.phase = 0.0;
                 } else if position {
                     let ph = m.position.rem_euclid(1.0);
-                    let index = (ph * len as f32).floor() as usize;
+                    // A position just below zero can round up to 1.
+                    let index = ((ph * len as f32).floor() as usize).min(len - 1);
                     end = self.started
                         && index < self.index
                         && (ph - (self.index as f32 + self.phase) / len as f32).abs() > 0.5;

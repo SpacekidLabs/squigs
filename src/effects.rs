@@ -26,7 +26,8 @@ impl Delay {
     fn tap(&self, samples: f32) -> f32 {
         let position = (self.cursor as f32 - samples.clamp(1.0, (self.data.len() - 1) as f32))
             .rem_euclid(self.data.len() as f32);
-        let index = position as usize;
+        // A position just below zero can round up to the length itself.
+        let index = position as usize % self.data.len();
         let fraction = position.fract();
         self.data[index] * (1.0 - fraction) + self.data[(index + 1) % self.data.len()] * fraction
     }
@@ -142,6 +143,14 @@ impl Effect {
 mod tests {
     use super::*;
     const KINDS: [Kind; 4] = [Kind::Phaser, Kind::Flanger, Kind::Chorus, Kind::Reverb];
+
+    #[test]
+    fn a_delay_position_that_rounds_up_to_the_length_is_read_safely() {
+        let mut line = Delay::new(4850);
+        line.cursor = 2000;
+        // 2000 - 2000.0001 is negative by less than the rounding of 4850.
+        assert_eq!(line.tap(f32::from_bits(2000f32.to_bits() + 1)), 0.0);
+    }
 
     #[test]
     fn dry_mix_is_exact_and_silence_stays_silent_at_multiple_rates() {
