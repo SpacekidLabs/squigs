@@ -351,7 +351,7 @@ mod tests {
         dir
     }
     fn editor(dir: &Path) -> Editor {
-        let mut e = Editor::create(egui::Context::default(), false);
+        let mut e = Editor::create(egui::Context::default());
         e.start_autosave_in(dir);
         e
     }

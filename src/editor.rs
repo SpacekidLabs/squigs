@@ -186,6 +186,8 @@ pub struct Editor {
     graph: Graph,
     audio: Option<Audio>,
     audio_error: Option<String>,
+    /// Output device names, refreshed when the choice is opened.
+    devices: Vec<String>,
     playing: bool,
     recording: Option<Recording>,
     recording_started: f64,
@@ -249,8 +251,9 @@ enum PendingAction {
 impl Editor {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         {
-            let mut editor = Self::create(cc.egui_ctx.clone(), true);
+            let mut editor = Self::create(cc.egui_ctx.clone());
             editor.start_settings();
+            editor.open_audio(editor.settings.output_device.clone());
             editor.restore_session();
             editor.start_autosave();
             editor
@@ -268,7 +271,7 @@ impl Editor {
         Ok(())
     }
 
-    fn create(ctx: egui::Context, enable_audio: bool) -> Self {
+    fn create(ctx: egui::Context) -> Self {
         let mut fonts = egui::FontDefinitions::default();
         fonts.font_data.insert(
             "Caveat".into(),
@@ -319,17 +322,7 @@ impl Editor {
         );
         let project = Project::sequencing_board();
         let graph = Graph::from_project(&project);
-        let (audio, audio_error) = if !enable_audio {
-            (None, None)
-        } else {
-            match Audio::open() {
-                Ok(a) => {
-                    a.update(&graph);
-                    (Some(a), None)
-                }
-                Err(e) => (None, Some(e)),
-            }
-        };
+
         Self {
             media_worker: squigs::speech::Worker::default(),
             imports_pending: 0,
@@ -346,8 +339,9 @@ impl Editor {
             path: None,
             history: History::default(),
             graph,
-            audio,
-            audio_error,
+            audio: None,
+            audio_error: None,
+            devices: vec![],
             playing: false,
             recording: None,
             recording_started: 0.0,
@@ -1326,11 +1320,7 @@ impl Editor {
         });
         ui.add_space(20.0);
         ui.label(egui::RichText::new("AUDIO").size(10.0).color(MUTED));
-        ui.label(if self.audio.is_some() {
-            "Default output device connected"
-        } else {
-            "Audio unavailable"
-        });
+        self.audio_settings_ui(ui);
         if ui.button("Reconnect audio device").clicked() {
             self.retry_audio();
         }
@@ -4640,16 +4630,37 @@ impl Editor {
     }
     fn retry_audio(&mut self) {
         self.finish_recording(&self.context.clone());
+        self.open_audio(self.settings.output_device.clone());
+        self.playing = false;
+    }
+    fn open_audio(&mut self, device: Option<String>) {
         self.audio = None;
-        match Audio::open() {
+        match Audio::open_on(device.as_deref()) {
             Ok(a) => {
+                a.set_volume(self.settings.gain());
                 a.update(&self.graph);
                 self.audio = Some(a);
                 self.audio_error = None;
             }
             Err(e) => self.audio_error = Some(e),
         }
+    }
+    /// A chosen device that was unplugged falls back to the default one, stopped, so
+    /// a sketch doesn't suddenly play on other speakers. The choice is kept for when
+    /// the device comes back.
+    fn audio_lost(&mut self, ctx: &egui::Context, lost: &str, fallback: bool) {
         self.playing = false;
+        if !fallback {
+            self.audio_error = Some("Audio device disconnected. Reconnect it and retry.".into());
+            return;
+        }
+        self.finish_recording(ctx);
+        // Not the chosen device again: one that keeps failing must not reopen forever.
+        self.open_audio(None);
+        if let Some(a) = &self.audio {
+            let text = format!("{lost} disconnected · now on {}", a.device_name);
+            self.notify(ctx, text);
+        }
     }
 
     fn place_module(&mut self, entry: &catalog::Entry) {
@@ -4924,9 +4935,8 @@ impl eframe::App for Editor {
                         && self.selected_keyboard().is_none()),
             );
             if a.shared.failed.load(Ordering::Relaxed) {
-                self.playing = false;
-                self.audio_error =
-                    Some("Audio device disconnected. Reconnect it and retry.".into());
+                let (lost, chosen) = (a.device_name.clone(), a.chosen);
+                self.audio_lost(ctx, &lost, chosen);
             }
         }
         if self.playing {
@@ -5547,7 +5557,7 @@ mod tests {
         for (path, board) in paths.iter().zip(&boards) {
             std::fs::write(path, serde_json::to_string(board).unwrap()).unwrap();
         }
-        let mut e = Editor::create(egui::Context::default(), false);
+        let mut e = Editor::create(egui::Context::default());
         let ctx = e.context.clone();
         let frame = |e: &mut Editor| {
             let _ = ctx.run(egui::RawInput::default(), |ctx| e.confirmation(ctx));
@@ -5585,7 +5595,7 @@ mod tests {
 
     #[test]
     fn sidebar_clicks_expand_switch_and_collapse_without_changing_the_patch() {
-        let mut e = Editor::create(egui::Context::default(), false);
+        let mut e = Editor::create(egui::Context::default());
         let project = e.project.clone();
         let graph = e.graph.clone();
         let size = Vec2::new(1280.0, 860.0);
@@ -5643,7 +5653,7 @@ mod tests {
     fn unified_toolbar_stays_centered_and_fits_with_sidebar_open_or_closed() {
         for width in [760.0, 1280.0] {
             for sidebar in [None, Some(SidebarTab::Modules)] {
-                let mut e = Editor::create(egui::Context::default(), false);
+                let mut e = Editor::create(egui::Context::default());
                 e.sidebar = sidebar;
                 for _ in 0..3 {
                     shell_frame(&mut e, Vec2::new(width, 860.0), vec![]);
@@ -5663,7 +5673,7 @@ mod tests {
 
     #[test]
     fn window_title_tracks_project_changes_and_save_state() {
-        let mut e = Editor::create(egui::Context::default(), false);
+        let mut e = Editor::create(egui::Context::default());
         let size = Vec2::new(1280.0, 860.0);
         shell_frame(&mut e, size, vec![]);
         assert_eq!(e.window_title, "Sequence sketches — Squigs");
@@ -6114,7 +6124,7 @@ mod tests {
         }
     }
     fn editor() -> Editor {
-        let mut editor = Editor::create(egui::Context::default(), false);
+        let mut editor = Editor::create(egui::Context::default());
         editor.project = Project::empty();
         editor.graph = Graph::default();
         editor.fitted = true;

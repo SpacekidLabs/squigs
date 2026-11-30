@@ -237,14 +237,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let sketch = dir.join("sketch.squigs");
         let session = dir.join("session.json");
-        let mut e = Editor::create(egui::Context::default(), false);
+        let mut e = Editor::create(egui::Context::default());
         e.project = Project::empty();
         e.project.title = "Last project".into();
         e.saved = e.project.clone();
         e.path = Some(sketch.clone());
         project::save(&sketch, &e.project).unwrap();
         e.store_session_file(&session);
-        let mut restored = Editor::create(egui::Context::default(), false);
+        let mut restored = Editor::create(egui::Context::default());
         restored.restore_session_file(&session);
         assert_eq!(restored.path, Some(sketch.clone()));
         assert_eq!(restored.project, e.project);
@@ -258,7 +258,7 @@ mod tests {
     fn row_cells_and_outputs_align_without_footer_overlap() {
         for count in [4, 8, 16, 32] {
             for rows in [1, 4, 8] {
-                let mut e = Editor::create(egui::Context::default(), false);
+                let mut e = Editor::create(egui::Context::default());
                 e.project = Project::empty();
                 e.canvas = Rect::from_min_size(Pos2::ZERO, Vec2::new(1200., 800.));
                 e.pan = Vec2::ZERO;
@@ -300,7 +300,7 @@ mod tests {
     }
     #[test]
     fn rows_grow_box_add_ports_and_roundtrip_with_undo() {
-        let mut e = Editor::create(egui::Context::default(), false);
+        let mut e = Editor::create(egui::Context::default());
         e.project = Project::empty();
         e.canvas = Rect::from_min_size(Pos2::ZERO, Vec2::new(1200., 800.));
         e.pan = Vec2::ZERO;

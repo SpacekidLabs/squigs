@@ -68,6 +68,8 @@ pub struct Shared {
     pub gate: AtomicBool,
     pub failed: AtomicBool,
     pub level: AtomicU32,
+    /// Listening gain; recordings are taken before it.
+    volume: AtomicU32,
     pub scope: [AtomicU32; 96],
 }
 impl Default for Shared {
@@ -80,6 +82,7 @@ impl Default for Shared {
             gate: AtomicBool::new(false),
             failed: AtomicBool::new(false),
             level: AtomicU32::new(0),
+            volume: AtomicU32::new(1.0f32.to_bits()),
             scope: std::array::from_fn(|_| AtomicU32::new(0)),
         }
     }
@@ -120,14 +123,35 @@ pub struct Audio {
     pub shared: Arc<Shared>,
     pub sample_rate: f32,
     pub device_name: String,
+    /// Whether this is the device that was asked for, rather than the default.
+    pub chosen: bool,
     _stream: cpal::Stream,
     monitors: std::cell::RefCell<std::collections::HashMap<Id, Arc<Monitor>>>,
 }
 impl Audio {
-    pub fn open() -> Result<Self, String> {
-        let device = cpal::default_host()
+    /// Opens the device called `wanted`. Without one, or when it isn't connected,
+    /// opens the system default.
+    pub fn open_on(wanted: Option<&str>) -> Result<Self, String> {
+        let host = cpal::default_host();
+        let mut listed: Vec<_> = match (wanted, host.output_devices()) {
+            (Some(_), Ok(devices)) => devices.collect(),
+            _ => vec![],
+        };
+        let names: Vec<_> = listed
+            .iter()
+            .map(|d| d.name().unwrap_or_default())
+            .collect();
+        if let Some(i) = find_device(&names, wanted) {
+            if let Ok(audio) = Self::start(listed.swap_remove(i), true) {
+                return Ok(audio);
+            }
+        }
+        let device = host
             .default_output_device()
             .ok_or("No audio output device. Connect one and retry.")?;
+        Self::start(device, false)
+    }
+    fn start(device: cpal::Device, chosen: bool) -> Result<Self, String> {
         let config = device.default_output_config().map_err(|e| e.to_string())?;
         let shared = Arc::new(Shared::default());
         let sr = config.sample_rate().0 as f32;
@@ -145,6 +169,7 @@ impl Audio {
             shared,
             sample_rate: sr,
             device_name: device.name().unwrap_or_else(|_| "Default output".into()),
+            chosen,
             _stream: stream,
             monitors: Default::default(),
         })
@@ -188,6 +213,41 @@ impl Audio {
     pub fn level(&self) -> f32 {
         f32::from_bits(self.shared.level.load(Ordering::Relaxed))
     }
+    pub fn set_volume(&self, gain: f32) {
+        self.shared.volume.store(gain.to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// Names of the connected output devices.
+pub fn devices() -> Vec<String> {
+    let mut names: Vec<_> = cpal::default_host()
+        .output_devices()
+        .map(|devices| devices.filter_map(|d| d.name().ok()).collect())
+        .unwrap_or_default();
+    names.sort();
+    names.dedup();
+    names
+}
+fn find_device(names: &[String], wanted: Option<&str>) -> Option<usize> {
+    wanted.and_then(|wanted| names.iter().position(|name| name == wanted))
+}
+
+/// Master volume with a 15 ms ramp, so moving it makes no steps.
+struct Volume {
+    gain: f32,
+    smoothing: f32,
+}
+impl Volume {
+    fn new(gain: f32, rate: f32) -> Self {
+        Self {
+            gain,
+            smoothing: 1.0 - (-1.0 / (rate * 0.015)).exp(),
+        }
+    }
+    fn next(&mut self, target: f32) -> f32 {
+        self.gain += self.smoothing * (target - self.gain);
+        self.gain
+    }
 }
 
 fn stream<T>(
@@ -201,6 +261,10 @@ where
     let channels = config.channels as usize;
     let mut engine = Engine::new(&Graph::default(), config.sample_rate.0 as f32);
     let error = shared.clone();
+    let mut volume = Volume::new(
+        f32::from_bits(shared.volume.load(Ordering::Relaxed)),
+        config.sample_rate.0 as f32,
+    );
     let mut scope_index = 0;
     let mut scope_clock = 0;
     device.build_output_stream(
@@ -226,12 +290,15 @@ where
             let gate = playing && shared.gate.load(Ordering::Relaxed);
             let recording = shared.capture.begin_buffer();
             let mut peak = 0.0f32;
+            let listening = f32::from_bits(shared.volume.load(Ordering::Relaxed));
             for frame in data.chunks_mut(channels) {
                 let stereo = engine.sample_stereo(playing, gate);
-                let sample = (stereo[0] + stereo[1]) * 0.5;
                 if recording {
                     shared.capture.push(stereo);
                 }
+                let gain = volume.next(listening);
+                let stereo = stereo.map(|s| s * gain);
+                let sample = (stereo[0] + stereo[1]) * 0.5;
                 peak = peak.max(stereo[0].abs()).max(stereo[1].abs());
                 for (channel, out) in frame.iter_mut().enumerate() {
                     *out = T::from_sample(if channels == 1 {
@@ -1302,6 +1369,30 @@ mod tests {
                 assert_ne!(initial[i], a.frames[i], "each live medium should evolve");
             }
         }
+    }
+
+    #[test]
+    fn volume_ramps_without_steps_and_unity_changes_nothing() {
+        let mut volume = Volume::new(1.0, 48_000.0);
+        assert!((0..1000).all(|_| volume.next(1.0) == 1.0));
+        let mut last = 1.0;
+        let mut largest = 0.0f32;
+        for _ in 0..9600 {
+            let gain = volume.next(0.0);
+            largest = largest.max((gain - last).abs());
+            last = gain;
+        }
+        assert!(largest < 0.0015, "largest step {largest}");
+        assert!(last < 0.001, "reaches silence within 200 ms: {last}");
+    }
+
+    #[test]
+    fn a_missing_output_device_falls_back_to_the_default() {
+        let names: Vec<String> = ["Speakers", "Headphones"].map(String::from).to_vec();
+        assert_eq!(find_device(&names, Some("Headphones")), Some(1));
+        assert_eq!(find_device(&names, Some("Unplugged")), None);
+        assert_eq!(find_device(&names, None), None);
+        assert_eq!(find_device(&[], Some("Speakers")), None);
     }
 
     #[test]

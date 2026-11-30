@@ -9,14 +9,35 @@ use std::{
 
 const RECENT: usize = 12;
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Settings {
     /// Latest first.
     pub recent: Vec<PathBuf>,
+    /// Slider position, 0–1. Recordings are not affected.
+    pub volume: f32,
+    /// None follows the system default.
+    pub output_device: Option<String>,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            recent: vec![],
+            volume: 1.0,
+            output_device: None,
+        }
+    }
 }
 
 impl Settings {
+    /// Slider position to gain: squared, so the lower half stays useful.
+    pub fn gain(&self) -> f32 {
+        if self.volume.is_finite() {
+            self.volume.clamp(0.0, 1.0).powi(2)
+        } else {
+            1.0
+        }
+    }
     /// A missing or damaged file gives the defaults.
     fn load(path: &Path) -> Self {
         fs::read_to_string(path)
@@ -78,6 +99,63 @@ impl Editor {
             self.change_settings(|s| s.recent.retain(|p| *p != path));
         }
     }
+    pub(super) fn audio_settings_ui(&mut self, ui: &mut egui::Ui) {
+        let mut volume = self.settings.volume * 100.0;
+        let response = ui.add(
+            egui::Slider::new(&mut volume, 0.0..=100.0)
+                .text("Volume")
+                .suffix(" %")
+                .fixed_decimals(0),
+        );
+        if response.changed() {
+            self.settings.volume = (volume / 100.0).clamp(0.0, 1.0);
+            if let Some(a) = &self.audio {
+                a.set_volume(self.settings.gain());
+            }
+        }
+        if response.drag_stopped() || (response.changed() && !response.dragged()) {
+            let volume = self.settings.volume;
+            self.change_settings(|s| s.volume = volume);
+        }
+        response.on_hover_text("How loud you hear it. Recordings keep full level.");
+
+        let current = self.settings.output_device.clone();
+        let mut choice = None;
+        let combo = egui::ComboBox::from_id_salt("output-device")
+            .width(190.0)
+            .truncate()
+            .selected_text(current.as_deref().unwrap_or("System default"))
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(current.is_none(), "System default")
+                    .clicked()
+                {
+                    choice = Some(None);
+                }
+                for name in &self.devices {
+                    if ui
+                        .selectable_label(current.as_ref() == Some(name), name)
+                        .clicked()
+                    {
+                        choice = Some(Some(name.clone()));
+                    }
+                }
+            });
+        if combo.response.clicked() {
+            self.devices = squigs::audio::devices();
+        }
+        if let Some(choice) = choice.filter(|c| *c != current) {
+            self.change_settings(|s| s.output_device = choice);
+            self.retry_audio();
+        }
+        ui.label(match &self.audio {
+            Some(a) if current.is_some() && !a.chosen => {
+                format!("Not connected · using {}", a.device_name)
+            }
+            Some(a) => format!("Connected · {}", a.device_name),
+            None => "Audio unavailable".into(),
+        });
+    }
     pub(super) fn recent_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         if self.settings.recent.is_empty() {
             return;
@@ -116,13 +194,40 @@ mod tests {
     use squigs::{model::Project, project};
 
     #[test]
+    fn volume_and_device_are_remembered_and_old_settings_still_load() {
+        let dir = std::env::temp_dir().join(format!("squigs-settings-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        fs::write(&file, r#"{"recent":["/a.squigs"]}"#).unwrap();
+        let mut e = Editor::create(egui::Context::default());
+        e.start_settings_in(file.clone());
+        assert_eq!(e.settings.gain(), 1.0, "unchanged level by default");
+        e.change_settings(|s| {
+            s.volume = 0.5;
+            s.output_device = Some("Headphones".into());
+        });
+        let mut e = Editor::create(egui::Context::default());
+        e.start_settings_in(file);
+        assert_eq!(e.settings.volume, 0.5);
+        assert_eq!(e.settings.gain(), 0.25);
+        assert_eq!(e.settings.output_device.as_deref(), Some("Headphones"));
+        assert_eq!(e.settings.recent, [PathBuf::from("/a.squigs")]);
+        // Losing the default device stops playback and offers a retry.
+        e.playing = true;
+        let ctx = e.context.clone();
+        e.audio_lost(&ctx, "Built-in", false);
+        assert!(!e.playing && e.audio_error.is_some());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn recent_sketches_survive_a_restart_latest_first_and_missing_files_leave_quietly() {
         let dir = std::env::temp_dir().join(format!("squigs-recent-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("settings.json");
         let start = || {
-            let mut e = Editor::create(egui::Context::default(), false);
+            let mut e = Editor::create(egui::Context::default());
             e.start_settings_in(file.clone());
             e
         };

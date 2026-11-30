@@ -274,7 +274,8 @@ impl Library {
                 .and_then(|a| a.prepared.as_ref())
                 .is_some_and(|p| matches!(p.content, Content::Audio { .. }))
     }
-    fn audition(&mut self) -> Result<(), String> {
+    /// `output` is the chosen device and listening gain.
+    fn audition(&mut self, output: (Option<&str>, f32)) -> Result<(), String> {
         if self.audio.is_some() {
             self.stop_audio();
             return Ok(());
@@ -320,7 +321,8 @@ impl Library {
             },
             INK,
         );
-        let audio = Audio::open()?;
+        let audio = Audio::open_on(output.0)?;
+        audio.set_volume(output.1);
         audio.update(&Graph::from_project(&project));
         audio.play(true);
         self.audio = Some(audio);
@@ -354,7 +356,10 @@ impl Editor {
         }
         self.library.poll(ctx);
         if self.library.take_autoplay() {
-            if let Err(error) = self.library.audition() {
+            if let Err(error) = self
+                .library
+                .audition((self.settings.output_device.as_deref(), self.settings.gain()))
+            {
                 self.library.preview_error = Some(error);
             }
         }
@@ -660,7 +665,10 @@ impl Editor {
                         })
                         .clicked()
                     {
-                        if let Err(error) = self.library.audition() {
+                        if let Err(error) = self.library.audition((
+                            self.settings.output_device.as_deref(),
+                            self.settings.gain(),
+                        )) {
                             self.library.preview_error = Some(error);
                         }
                     }
@@ -902,7 +910,7 @@ mod tests {
     #[test]
     fn browser_drop_imports_at_canvas_location_and_supports_undo() {
         let f = Fixture::new();
-        let mut e = Editor::create(egui::Context::default(), false);
+        let mut e = Editor::create(egui::Context::default());
         e.project = Project::empty();
         e.graph = Graph::default();
         e.fitted = true;
