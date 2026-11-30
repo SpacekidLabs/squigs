@@ -121,3 +121,7 @@ short gated noise bursts and ships with a standalone project and WAV preview.
 ## Rename to Squigs (0.11.0)
 
 The crate and binary are now `squigs`, the bundle identifier is `com.spacekidlabs.squigs`, and sketches are saved as `.squigs`. The project schema is unchanged (version 2 JSON). Legacy `.exaclibre` files still open through Open, drag-and-drop and `--open`; saving one asks for a new `.squigs` name so the old file is left intact. Dropping a `.squigs` or `.exaclibre` file on the window now opens it as a sketch (after the unsaved-changes prompt) instead of importing it as media. Both extensions are registered as document types in the app bundle. Copy/paste between windows uses a `squigs-clipboard:` prefix and still accepts the old prefix. Session state stays in `~/.squigs`.
+
+## Bundles
+
+A `.squigs` file already is a bundle: imported files are embedded (base64, up to 256 MB), and `tests/bundle.rs` checks that a sketch opens and renders identically after the originals are gone. The "bundled musical signals" named as future work above are pitch/gate/velocity in one cable, which is a different thing.
