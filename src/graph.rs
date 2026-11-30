@@ -238,6 +238,7 @@ pub fn interpret_new_connection(project: &mut Project, wire: Id) {
         media::{Conversion, DataType},
         parser::{Kind, Output},
     };
+    project.update_lines();
     let Some(e) = project.element(wire) else {
         return;
     };

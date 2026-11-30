@@ -69,6 +69,9 @@ pub fn decode(source: &str) -> Result<Project, String> {
         if e.asset.is_some() && !matches!(e.drawing, Drawing::Rectangle { .. }) {
             return Err("Assets must belong to boxes".into());
         }
+        if e.line.as_ref().is_some_and(|l| l.text.len() > 10000) {
+            return Err("Line settings exceed 10,000 bytes".into());
+        }
         if e.text_input.as_ref().is_some_and(|v| v.len() > 10000) {
             return Err("Text input exceeds 10,000 bytes".into());
         }

@@ -88,6 +88,9 @@ pub struct Element {
     pub expanded_size: Option<Point>,
     #[serde(default)]
     pub conversion: crate::media::Conversion,
+    /// Only for lines that are or were connected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<crate::lines::Line>,
     pub drawing: Drawing,
 }
 
@@ -107,7 +110,13 @@ impl Element {
                 module.data = Some(crate::media::text_data(text));
                 return Some(module);
             }
-            _ => return None,
+            _ => {
+                return self
+                    .line
+                    .as_ref()
+                    .filter(|l| self.is_line() && l.role != crate::lines::Role::Decoration)
+                    .and_then(|l| parser::parse(&l.text))
+            }
         };
         let mut module = parser::parse(text).or_else(|| {
             self.asset
@@ -152,6 +161,9 @@ impl Element {
     pub fn text_mut(&mut self) -> Option<&mut String> {
         match &mut self.drawing {
             Drawing::Rectangle { text, .. } | Drawing::Text { text, .. } => Some(text),
+            Drawing::Line { .. } | Drawing::Freehand { .. } => {
+                self.line.as_mut().map(|l| &mut l.text)
+            }
             _ => None,
         }
     }
@@ -162,7 +174,9 @@ impl Element {
                 Some([position[0] + size[0] / 2.0, position[1] + size[1] / 2.0])
             }
             Drawing::Text { position, .. } => Some(position),
-            _ => None,
+            _ => self
+                .frame()
+                .map(|(p, s)| [p[0] + s[0] / 2.0, p[1] + s[1] / 2.0]),
         }
     }
 
@@ -702,6 +716,7 @@ impl Project {
             parameter_offsets: vec![],
             expanded_size: None,
             conversion: crate::media::Conversion::Direct,
+            line: None,
             drawing,
         });
         id
@@ -747,9 +762,7 @@ impl Project {
     /// World-space chip bounds shared by rendering, hit testing and attachment geometry.
     pub fn parameter_bounds(&self, id: Id, parameter: Param) -> Option<(Point, Point)> {
         let e = self.element(id)?;
-        let Drawing::Rectangle { position, size, .. } = &e.drawing else {
-            return None;
-        };
+        let (position, size) = e.frame()?;
         let m = e.module()?;
         let params = e.visible_parameters(m.kind);
         let offset = e
@@ -773,9 +786,7 @@ impl Project {
         }
         let e = self.element(id)?;
         let module = e.module()?;
-        let Drawing::Rectangle { position, size, .. } = &e.drawing else {
-            return None;
-        };
+        let (position, size) = e.frame()?;
         let shown = e.visible_parameters(module.kind);
         let hidden: Vec<_> = module
             .kind
@@ -814,10 +825,10 @@ impl Project {
     }
     pub fn arrow_points(&self, from: &Endpoint, to: &Endpoint) -> (Point, Point) {
         if from.attached.is_some() && from.attached == to.attached && to.parameter.is_none() {
-            if let Some(Element {
-                drawing: Drawing::Rectangle { position, size, .. },
-                ..
-            }) = from.attached.and_then(|id| self.element(id))
+            if let Some((position, size)) = from
+                .attached
+                .and_then(|id| self.element(id))
+                .and_then(Element::frame)
             {
                 return (
                     from.attached
@@ -847,20 +858,8 @@ impl Project {
         (self.output_point(from, toward), self.boundary(to, toward))
     }
     pub fn output_position(&self, id: Id, output: crate::parser::Output) -> Option<Point> {
-        let Element {
-            drawing:
-                Drawing::Rectangle {
-                    position,
-                    size,
-                    text,
-                },
-            ..
-        } = self.element(id)?
-        else {
-            return None;
-        };
+        let (position, size) = self.element(id)?.frame()?;
         let module = self.element(id)?.module()?;
-        let _ = text;
         let outputs = module.outputs();
         let i = outputs.iter().position(|p| *p == output)?;
         if module.kind == crate::parser::Kind::Steps {
@@ -919,10 +918,10 @@ impl Project {
         {
             return [position[0], position[1] + size[1] / 2.0];
         }
-        if let Some(Element {
-            drawing: Drawing::Rectangle { position, size, .. },
-            ..
-        }) = endpoint.attached.and_then(|id| self.element(id))
+        if let Some((position, size)) = endpoint
+            .attached
+            .and_then(|id| self.element(id))
+            .and_then(Element::frame)
         {
             let c = [position[0] + size[0] / 2.0, position[1] + size[1] / 2.0];
             let d = [toward[0] - c[0], toward[1] - c[1]];

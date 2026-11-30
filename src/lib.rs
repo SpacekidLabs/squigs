@@ -2,6 +2,7 @@ pub mod audio;
 pub mod catalog;
 pub mod graph;
 pub mod limiter;
+pub mod lines;
 pub mod model;
 pub mod parser;
 pub mod project;

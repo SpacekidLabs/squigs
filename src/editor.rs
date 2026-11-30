@@ -748,9 +748,7 @@ impl Editor {
     fn plus_hit(&self, point: Point) -> Option<Id> {
         let pos = self.screen(point);
         self.project.elements.iter().rev().find_map(|e| {
-            if !matches!(e.drawing, Drawing::Rectangle { .. }) {
-                return None;
-            }
+            e.frame()?;
             e.module()?;
             Rect::from_center_size(self.plus_position(e)?, Vec2::splat(20.0 * self.zoom))
                 .contains(pos)
@@ -961,6 +959,7 @@ impl Editor {
     }
 
     fn sync_graph(&mut self) {
+        self.project.update_lines();
         let mut graph = Graph::from_project(&self.project);
         for node in &mut graph.nodes {
             if node.module.kind == Kind::Tts && !node.module.speech.is_empty() {
@@ -2245,16 +2244,25 @@ impl Editor {
                 let _ = to;
             }
             Drawing::Line { from, to } => {
+                let (a, b) = (self.screen(*from), self.screen(*to));
+                if node.is_some() {
+                    p.line_segment([a, b], Stroke::new(9.0, color(MINT).gamma_multiply(0.16)));
+                }
                 rough_line(
                     p,
-                    self.screen(*from),
-                    self.screen(*to),
+                    a,
+                    b,
                     Stroke::new(
                         if selected { 2.5 } else { 1.5 },
                         if selected { ACCENT } else { ink },
                     ),
                     e.id,
                 );
+                self.paint_line_module(p, e, node);
+                if let Some(dot) = self.fader_dot(e) {
+                    p.circle_filled(dot, 7.0 * self.zoom.sqrt(), color(PARAMETER));
+                    p.circle_stroke(dot, 7.0 * self.zoom.sqrt(), Stroke::new(1.4, color(INK)));
+                }
             }
             Drawing::Freehand { points } => {
                 if points.len() > 1 {
@@ -2268,6 +2276,50 @@ impl Editor {
                 }
             }
         }
+    }
+
+    /// Ports, parameters and the name of a line that sounds.
+    fn paint_line_module(
+        &self,
+        p: &egui::Painter,
+        e: &Element,
+        node: Option<&squigs::graph::Node>,
+    ) {
+        let Some(((position, size), node)) = e.frame().zip(node) else {
+            return;
+        };
+        let r = Rect::from_min_size(self.screen(position), Vec2::from(size) * self.zoom);
+        self.paint_parameter_notes(p, e, r, "");
+        for &output in node.module.outputs() {
+            if let Some(at) = self.project.output_position(e.id, output) {
+                p.circle_filled(self.screen(at), 4.0 * self.zoom.sqrt(), color(INK));
+            }
+        }
+        if node.module.kind.has_input() {
+            p.circle_stroke(
+                r.left_center(),
+                4.0 * self.zoom.sqrt(),
+                Stroke::new(1.0, color(INK)),
+            );
+        }
+        p.text(
+            r.left_bottom(),
+            Align2::LEFT_TOP,
+            e.role().label(),
+            sketch_font(15.0 * self.zoom),
+            color(MINT),
+        );
+        p.text(
+            self.plus_position(e).unwrap_or(r.center_top()),
+            Align2::CENTER_CENTER,
+            if self.parameter_menu == Some(e.id) {
+                "−"
+            } else {
+                "+"
+            },
+            FontId::proportional(21.0 * self.zoom),
+            color(PARAMETER),
+        );
     }
 
     fn paint_gesture(&self, p: &egui::Painter) {
@@ -2460,9 +2512,7 @@ impl Editor {
         }
     }
     fn annotation_bounds(&self, e: &Element) -> Option<Rect> {
-        let Drawing::Rectangle { .. } = &e.drawing else {
-            return None;
-        };
+        e.frame()?;
         let m = e.module()?;
         m.kind
             .parameters()
@@ -2473,9 +2523,7 @@ impl Editor {
     fn parameter_hit(&self, point: Point) -> Option<(Id, Param)> {
         let pos = self.screen(point);
         self.project.elements.iter().rev().find_map(|e| {
-            let Drawing::Rectangle { .. } = &e.drawing else {
-                return None;
-            };
+            e.frame()?;
             let m = e.module()?;
             m.kind
                 .parameters()
@@ -2492,18 +2540,48 @@ impl Editor {
         Endpoint {
             output: squigs::parser::Output::Main,
             position: point,
-            attached: hit.map(|p| p.0).or_else(|| self.rect_hit(point)),
+            attached: hit
+                .map(|p| p.0)
+                .or_else(|| self.rect_hit(point))
+                .or_else(|| self.line_hit(point)),
             parameter: hit.map(|p| p.1),
         }
     }
     fn source_at(&self, point: Point) -> Option<Id> {
         self.rect_hit(point).or_else(|| {
-            self.hit(point).filter(|id| {
-                self.project
-                    .element(*id)
-                    .is_some_and(|e| matches!(e.drawing, Drawing::Text { .. }))
-            })
+            self.hit(point)
+                .filter(|id| {
+                    self.project
+                        .element(*id)
+                        .is_some_and(|e| matches!(e.drawing, Drawing::Text { .. }))
+                })
+                .or_else(|| self.line_hit(point))
         })
+    }
+    /// The topmost drawn line near a point, whether it sounds or not.
+    fn line_hit(&self, point: Point) -> Option<Id> {
+        let pos = self.screen(point);
+        self.project
+            .elements
+            .iter()
+            .rev()
+            .find(|e| match &e.drawing {
+                Drawing::Line { from, to } => {
+                    distance(pos, self.screen(*from), self.screen(*to)) < 9.0
+                }
+                Drawing::Freehand { points } => points
+                    .windows(2)
+                    .any(|ps| distance(pos, self.screen(ps[0]), self.screen(ps[1])) < 9.0),
+                _ => false,
+            })
+            .map(|e| e.id)
+    }
+    fn fader_dot(&self, e: &Element) -> Option<Pos2> {
+        let (a, b) = e.fader_ends()?;
+        let m = e.module()?;
+        let value = m.value.clamp(0.0, 1.0);
+        let (a, b) = (self.screen(a), self.screen(b));
+        Some(a + (b - a) * value)
     }
     fn output_hit(&self, pos: Pos2) -> Option<(Id, Output)> {
         self.project.elements.iter().rev().find_map(|e| {
@@ -2631,10 +2709,14 @@ impl Editor {
                 }
                 Drawing::Line { from, to } => {
                     distance(pos, self.screen(*from), self.screen(*to)) < 9.0
+                        || self.annotation_bounds(e).is_some_and(|r| r.contains(pos))
                 }
-                Drawing::Freehand { points } => points
-                    .windows(2)
-                    .any(|ps| distance(pos, self.screen(ps[0]), self.screen(ps[1])) < 9.0),
+                Drawing::Freehand { points } => {
+                    points
+                        .windows(2)
+                        .any(|ps| distance(pos, self.screen(ps[0]), self.screen(ps[1])) < 9.0)
+                        || self.annotation_bounds(e).is_some_and(|r| r.contains(pos))
+                }
                 _ => {
                     self.bounds(e).is_some_and(|r| r.expand(4.0).contains(pos))
                         || self.annotation_bounds(e).is_some_and(|r| r.contains(pos))
@@ -3551,7 +3633,7 @@ impl Editor {
     fn visual_rect(&self, id: Id) -> Option<Rect> {
         let e = self.project.element(id)?;
         let m = e.module()?;
-        if !matches!(m.kind, Kind::Adsr | Kind::Mix | Kind::Dc) {
+        if e.is_line() || !matches!(m.kind, Kind::Adsr | Kind::Mix | Kind::Dc) {
             return None;
         }
         let r = self.bounds(e)?;
@@ -3593,6 +3675,9 @@ impl Editor {
     fn visual_hit(&self, pos: Pos2) -> Option<(Id, Param)> {
         self.project.elements.iter().rev().find_map(|e| {
             let m = e.module()?;
+            if let Some(dot) = self.fader_dot(e) {
+                return (dot.distance(pos) < 13.0).then_some((e.id, Param::Value));
+            }
             let r = self.visual_rect(e.id)?;
             if r.height() < 8.0 || !r.expand(8.0).contains(pos) {
                 return None;
@@ -3623,6 +3708,17 @@ impl Editor {
                 }
             }
             return;
+        }
+        let point = self.world(pos);
+        if let Some(e) = self.project.element_mut(id) {
+            if let Some((a, b)) = e.fader_ends() {
+                let (a, b) = (Vec2::from(a), Vec2::from(b));
+                let along = (Vec2::from(point) - a).dot(b - a) / (b - a).length_sq().max(0.001);
+                if let Some(text) = e.text_mut() {
+                    param.write(text, along.clamp(0.0, 1.0));
+                }
+                return;
+            }
         }
         let Some(r) = self.visual_rect(id) else {
             return;
@@ -4327,13 +4423,9 @@ impl Editor {
         let target = if let Drawing::Arrow { to, .. } = &element.drawing {
             to.attached
                 .and_then(|id| self.project.element(id))
-                .and_then(|e| {
-                    if let Drawing::Rectangle { text, .. } = &e.drawing {
-                        parser::parse(text).map(|m| m.kind)
-                    } else {
-                        None
-                    }
-                })
+                .filter(|e| !matches!(e.drawing, Drawing::Text { .. }))
+                .and_then(|e| e.module())
+                .map(|m| m.kind)
         } else {
             None
         };
@@ -4366,6 +4458,9 @@ impl Editor {
             .show(ctx, |ui| {
                 let Some(e) = self.project.element_mut(id) else { return; };
                 let rectangle = matches!(e.drawing, Drawing::Rectangle { .. });
+                let line = e.is_line();
+                let line_role = e.role();
+                let line_module = if line { e.module() } else { None };
                 if let Some(asset)=&e.asset {
                     ui.label(&asset.name);
                     ui.label(format!("{} bytes · embedded source",asset.bytes.len()));
@@ -4399,13 +4494,17 @@ impl Editor {
                     if rectangle { ui.checkbox(&mut e.compact, "Compact module label"); }
                     if matches!(e.drawing, Drawing::Text { .. }) { ui.add(egui::Slider::new(&mut e.font_size, 12.0..=72.0).text("Text size")); }
                 }
-                if let Some(text) = e.text_mut() {
-                    if self.parameter_focus.is_none() {
+                if line && line_module.is_none() {
+                    ui.label("A drawn line. Draw a cable from it to a module and it starts to sound.");
+                } else if let Some(text) = e.text_mut() {
+                    if line {
+                        ui.label(egui::RichText::new(format!("This line is a {}.", line_role.label())).color(color(MINT)));
+                    } else if self.parameter_focus.is_none() {
                         ui.label(egui::RichText::new("THE WORDS ARE THE MODULE").size(10.0).color(MUTED));
                         let response = ui.add(egui::TextEdit::multiline(text).return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::Enter)).font(FontId::proportional(17.0)).desired_rows(4).desired_width(276.0).hint_text("OSC\n220 Hz\nSINE").char_limit(10000));
                         if self.focus_text { response.request_focus(); self.focus_text = false; }
                     }
-                    if let Some(m) = if rectangle { parser::parse(text) } else { None } {
+                    if let Some(m) = if rectangle { parser::parse(text) } else { line_module } {
                         ui.label(egui::RichText::new(m.kind.name()).color(color(MINT)));
                         if let Some(monitor)=&monitor {
                             ui.horizontal_wrapped(|ui|{for &port in m.outputs(){if ui.selectable_label(monitor.output.load(Ordering::Relaxed)==port as usize,m.kind.output_label(port)).clicked(){monitor.output.store(port as usize,Ordering::Relaxed);}}});
@@ -6806,6 +6905,65 @@ mod tests {
         assert!(e.selection.contains(&4));
         assert!(!e.focus_text);
     }
+    #[test]
+    fn a_cable_turns_a_line_into_a_fader_that_can_be_dragged_and_undone() {
+        let mut e = editor();
+        e.project.add(
+            Drawing::Line {
+                from: [100.0, 200.0],
+                to: [300.0, 200.0],
+            },
+            INK,
+        );
+        e.project.add(
+            Drawing::Rectangle {
+                position: [500.0, 160.0],
+                size: [150.0, 80.0],
+                text: "GAIN".into(),
+            },
+            INK,
+        );
+        e.saved = e.project.clone();
+        e.sync_graph();
+        let original = e.project.clone();
+        // Decoration still moves like a drawing.
+        assert!(e.visual_hit(e.screen([200.0, 200.0])).is_none());
+        e.tool = Tool::Arrow;
+        let (a, b) = (e.screen([150.0, 200.0]), e.screen([575.0, 200.0]));
+        drag(&mut e, a, b);
+        e.sync_graph();
+        e.tool = Tool::Select;
+        assert_eq!(
+            e.project.element(1).unwrap().role(),
+            squigs::lines::Role::Fader
+        );
+        assert_eq!(e.graph.edges.len(), 1);
+        let dot = e.fader_dot(e.project.element(1).unwrap()).unwrap();
+        assert_eq!(dot, e.screen([200.0, 200.0]));
+        let end = e.screen([250.0, 230.0]);
+        drag(&mut e, dot, end);
+        e.sync_graph();
+        let value = e.project.element(1).unwrap().module().unwrap().value;
+        assert!((value - 0.75).abs() < 0.001, "{value}");
+        let connected = e.project.clone();
+        e.undo();
+        assert_eq!(e.project.element(1).unwrap().module().unwrap().value, 0.5);
+        e.undo();
+        e.sync_graph();
+        assert_eq!(e.project.elements, original.elements);
+        e.redo();
+        e.redo();
+        assert_eq!(e.project, connected);
+        // Deleting the cable makes it decoration again.
+        e.selection = [3].into_iter().collect();
+        e.delete();
+        e.sync_graph();
+        assert_eq!(
+            e.project.element(1).unwrap().role(),
+            squigs::lines::Role::Decoration
+        );
+    }
+
     #[test]
     fn recipes_are_inserted_wired_in_free_space_and_undone_in_one_step() {
         let mut e = editor();

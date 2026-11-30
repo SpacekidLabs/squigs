@@ -71,6 +71,12 @@ Type `CURVE`, then drag inside its graph to draw a looping control curve with 25
 - **Recipes:** every recipe in **Library → Examples** has an **Insert patch** button. Click it, or drag it onto the canvas, to add the wired patch in free space. Undo removes it.
 - **Reopening:** closing the app records the current project in `~/.squigs/last-session.json`. The next launch opens that saved project, with a snapshot fallback if its file has moved. An explicit `--open` path, or a sketch opened from Finder, overrides the remembered project. The normal save/discard prompt still applies.
 
+## Drawn lines as modules
+
+A drawn line is decoration until a cable joins it to a module (**A**, then drag from the line to a box or from a box to the line). While it is connected it glows, shows its name, an output dot and a blue **+**. Removing its last cable makes it decoration again; its settings come back when you reconnect it. An arrow to a box that isn't a module, or to nothing, changes nothing.
+
+- **Straight line: a fader.** Drag the dot along it. Its position, 0–1, is the output: up is more, or right for lines closer to level. Use the cable's Amount and Offset for other ranges. Moves are smoothed over 15 ms.
+
 ## Patching
 
 Every module output is the same kind of signal. There are no audio-versus-control routing restrictions. You can listen to an LFO, use an oscillator to modulate a parameter, or split one source between both roles. LFO and OSC share the same frequency range, including negative frequencies.
