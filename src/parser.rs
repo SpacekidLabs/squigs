@@ -80,6 +80,7 @@ pub enum Kind {
     Logistic,
     Lorenz,
     Gendy,
+    Wavetable,
     LineWave,
     LineMotion,
     LineFilter,
@@ -169,6 +170,7 @@ impl Kind {
             Self::Logistic => "Logistic map",
             Self::Lorenz => "Lorenz attractor",
             Self::Gendy => "Stochastic wave",
+            Self::Wavetable => "Wavetable",
             Self::LineWave => "Drawn waveform",
             Self::LineMotion => "Drawn envelope or motion",
             Self::LineFilter => "Drawn filter",
@@ -320,6 +322,7 @@ impl Kind {
                 | Self::Logistic
                 | Self::Lorenz
                 | Self::Gendy
+                | Self::Wavetable
                 | Self::LineWave
                 | Self::LineMotion
         )
@@ -395,6 +398,7 @@ impl Kind {
             Self::Dust => &[Density, Amplitude],
             Self::Crackle | Self::Logistic | Self::Lorenz => &[Frequency, Depth, Amplitude],
             Self::Gendy => &[Frequency, Depth, Spread, Amplitude],
+            Self::Wavetable => &[Frequency, Position, Amplitude],
             Self::LineMotion => &[Trigger, Time, Loop, Amplitude],
             Self::LineFilter | Self::LineSpectrum => &[Mix, Amplitude],
             Self::LineShape => &[Drive, Amplitude],
@@ -1227,6 +1231,8 @@ pub struct Module {
     pub step_rows: std::sync::Arc<Vec<[bool; 32]>>,
     pub pattern: std::sync::Arc<crate::sequence::Pattern>,
     pub drawn: Option<std::sync::Arc<crate::drawn::Stroke>>,
+    /// Lines drawn into a WAVETABLE.
+    pub waves: std::sync::Arc<Vec<crate::drawn::Stroke>>,
     pub data: Option<std::sync::Arc<crate::media::Prepared>>,
     pub speech: std::sync::Arc<str>,
     pub speech_pcm: Option<std::sync::Arc<crate::media::Prepared>>,
@@ -1298,6 +1304,7 @@ impl Module {
                     | Kind::ColorNoise
                     | Kind::Crackle
                     | Kind::Gendy
+                    | Kind::Wavetable
             ) {
                 0.3
             } else {
@@ -1436,6 +1443,7 @@ impl Module {
             modes: crate::resonator::default_modes(),
             data: None,
             drawn: None,
+            waves: Default::default(),
             speech: "".into(),
             speech_pcm: None,
             roll: std::sync::Arc::new(crate::instruments::Roll::default()),
@@ -1529,6 +1537,7 @@ pub fn parse(text: &str) -> Option<Module> {
         "LOGISTIC" | "LOGISTIC MAP" => Kind::Logistic,
         "LORENZ" => Kind::Lorenz,
         "GENDY" | "STOCHASTIC" => Kind::Gendy,
+        "WAVETABLE" | "WAVE TABLE" => Kind::Wavetable,
         // Settings of drawn lines; a box with this name has no drawing and stays silent.
         "LINE WAVE" => Kind::LineWave,
         "LINE MOTION" => Kind::LineMotion,

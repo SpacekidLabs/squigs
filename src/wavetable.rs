@@ -148,3 +148,195 @@ pub(crate) mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod module_tests {
+    use super::tests::unwanted;
+    use crate::{audio::Engine, graph::Graph, lines, media, model::*, parser::*};
+
+    fn line(p: &mut Project, left: f32, shape: fn(f32) -> f32) -> Id {
+        let points = (0..=200)
+            .map(|i| {
+                let t = i as f32 / 200.0;
+                [left + t * 100.0, -50.0 * shape(t)]
+            })
+            .collect();
+        p.add(Drawing::Freehand { points }, INK)
+    }
+    fn sine(t: f32) -> f32 {
+        (t * std::f32::consts::TAU).sin()
+    }
+    fn third(t: f32) -> f32 {
+        (t * std::f32::consts::TAU * 3.0).sin()
+    }
+    fn play(p: &Project, id: Id, samples: usize) -> Vec<f32> {
+        let graph = Graph::from_project(p);
+        assert!(graph.warnings.is_empty(), "{:?}", graph.warnings);
+        let mut e = Engine::new(&graph, 48_000.0);
+        (0..samples)
+            .map(|_| {
+                e.sample_stereo(true, false);
+                e.value(id).unwrap()
+            })
+            .collect()
+    }
+    fn turns(x: &[f32]) -> usize {
+        x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count()
+    }
+    fn file(samples: &[f32]) -> media::Asset {
+        let mut data = std::io::Cursor::new(vec![]);
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut w = hound::WavWriter::new(&mut data, spec).unwrap();
+        samples.iter().for_each(|x| w.write_sample(*x).unwrap());
+        w.finalize().unwrap();
+        media::Asset::from_bytes("w.wav".into(), String::new(), data.into_inner()).unwrap()
+    }
+
+    #[test]
+    fn drawn_waves_are_ordered_from_left_to_right_and_saved() {
+        let mut p = Project::empty();
+        // The right one is drawn and connected first.
+        let right = line(&mut p, 500.0, third);
+        let left = line(&mut p, 0.0, sine);
+        let table = lines::tests::boxed(&mut p, "WAVETABLE\n100 Hz\nGAIN 1");
+        lines::tests::cable(&mut p, right, table, None);
+        lines::tests::cable(&mut p, left, table, None);
+        let loaded = crate::project::decode(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(loaded, p);
+        let at = |position: f32| {
+            let mut p = loaded.clone();
+            let text = p.element_mut(table).unwrap().text_mut().unwrap();
+            Param::Position.write(text, position);
+            turns(&play(&p, table, 48_000)[2400..])
+        };
+        assert!((94..=96).contains(&at(0.0)));
+        assert!((284..=286).contains(&at(1.0)));
+    }
+
+    #[test]
+    fn loaded_waves_play_frame_by_frame_or_as_one_cycle() {
+        let mut p = Project::empty();
+        let table = lines::tests::boxed(&mut p, "WAVETABLE\n100 Hz\nGAIN 1\nPOSITION 1");
+        let frames: Vec<f32> = [sine as fn(f32) -> f32, third]
+            .iter()
+            .flat_map(|f| (0..2048).map(move |i| 0.5 * f(i as f32 / 2048.0)))
+            .collect();
+        p.element_mut(table).unwrap().asset = Some(file(&frames));
+        assert!((284..=286).contains(&turns(&play(&p, table, 48_000)[2400..])));
+        let short: Vec<f32> = (0..600).map(|i| third(i as f32 / 600.0)).collect();
+        p.element_mut(table).unwrap().asset = Some(file(&short));
+        let out = play(&p, table, 48_000);
+        assert!((284..=286).contains(&turns(&out[2400..])));
+        assert!(out.iter().all(|x| x.abs() < 1.02));
+        // Anything else: pieces of it, without seams.
+        let long: Vec<f32> = (0..300_001).map(|i| (i as f32 * 0.01).sin()).collect();
+        p.element_mut(table).unwrap().asset = Some(file(&long));
+        let out = play(&p, table, 9600);
+        assert!(out.windows(2).all(|w| (w[1] - w[0]).abs() < 0.3));
+    }
+
+    #[test]
+    fn other_cables_dropped_on_it_find_their_parameter() {
+        for (source, param) in [("KEYBOARD", Param::Frequency), ("LFO", Param::Position)] {
+            let mut p = Project::empty();
+            let a = lines::tests::boxed(&mut p, source);
+            let b = lines::tests::boxed(&mut p, "WAVETABLE");
+            let wire = lines::tests::cable(&mut p, a, b, None);
+            let Drawing::Arrow { to, .. } = &p.element(wire).unwrap().drawing else {
+                panic!()
+            };
+            assert_eq!(to.parameter, Some(param));
+            assert!(Graph::from_project(&p).warnings.is_empty());
+        }
+    }
+
+    #[test]
+    fn position_moves_at_audio_rate_without_clicks() {
+        for source in [
+            "SQUARE\n150 Hz\nAMP 0.5",
+            "NOISE\nAMP 0.5",
+            "SQUARE\n3000 Hz\nAMP 0.5",
+        ] {
+            let p = crate::recipes::assemble(
+                &[
+                    (source, 0.0, 0.0),
+                    ("WAVETABLE\n100 Hz\nGAIN 1\nPOSITION 0.5", 1.0, 0.0),
+                ],
+                &[crate::recipes::control(0, 1, Param::Position, 1.0)],
+            );
+            // Three waves apart in one step is spread over half a millisecond; the
+            // square's own edges are the steepest thing left.
+            let still = {
+                let mut q = p.clone();
+                q.elements
+                    .retain(|e| !matches!(e.drawing, Drawing::Arrow { .. }));
+                let text = q.element_mut(2).unwrap().text_mut().unwrap();
+                Param::Position.write(text, 1.0);
+                step(&play(&q, 2, 48_000))
+            };
+            let moving = step(&play(&p, 2, 48_000));
+            assert!(moving < still * 1.05, "{source}: {moving} for {still}");
+        }
+        // With smooth waves nothing steep is left at all.
+        let mut p = Project::empty();
+        let a = line(&mut p, 0.0, sine);
+        let b = line(&mut p, 200.0, |t| sine(t + 0.5));
+        let table = lines::tests::boxed(&mut p, "WAVETABLE\n100 Hz\nGAIN 1\nPOSITION 0.5");
+        let square = lines::tests::boxed(&mut p, "SQUARE\n133 Hz\nAMP 0.5");
+        for line in [a, b] {
+            lines::tests::cable(&mut p, line, table, None);
+        }
+        let wire = lines::tests::cable(&mut p, square, table, Some(Param::Position));
+        p.element_mut(wire).unwrap().amount = 1.0;
+        let found = step(&play(&p, table, 48_000));
+        assert!(found < 0.1, "{found}");
+    }
+    fn step(x: &[f32]) -> f32 {
+        x.windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn high_notes_between_waves_do_not_alias() {
+        for bin in [1001usize, 2503, 5003] {
+            let hz = bin as f32 * 48_000.0 / 16_384.0;
+            let text = format!("WAVETABLE\n{hz} Hz\nGAIN 1\nPOSITION 0.83");
+            let p = crate::recipes::assemble(&[(&text, 0.0, 0.0)], &[]);
+            let out = play(&p, 1, 16_384 + 4800);
+            let level = unwanted(&out[4800..], bin);
+            assert!(level < -50.0, "{hz} Hz: {level} dB");
+        }
+    }
+
+    #[test]
+    fn changing_the_waves_does_not_click() {
+        let mut p = Project::empty();
+        let a = line(&mut p, 0.0, sine);
+        let table = lines::tests::boxed(&mut p, "WAVETABLE\n100 Hz\nGAIN 1");
+        lines::tests::cable(&mut p, a, table, None);
+        let mut engine = Engine::new(&Graph::from_project(&p), 48_000.0);
+        let mut last = 0.0f32;
+        let shapes: [fn(f32) -> f32; 3] = [third, |t| sine(t + 0.3), sine];
+        for shape in shapes {
+            for i in 0..4931 {
+                engine.sample_stereo(true, false);
+                let x = engine.value(table).unwrap();
+                assert!(i == 0 && last == 0.0 || (x - last).abs() < 0.07);
+                last = x;
+            }
+            let points = (0..=200)
+                .map(|i| [i as f32 * 0.5, -50.0 * shape(i as f32 / 200.0)])
+                .collect();
+            p.element_mut(a).unwrap().drawing = Drawing::Freehand { points };
+            let mut next = Engine::new(&Graph::from_project(&p), 48_000.0);
+            next.inherit(&mut engine);
+            engine = next;
+        }
+    }
+}

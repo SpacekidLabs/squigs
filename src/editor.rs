@@ -638,6 +638,7 @@ impl Editor {
                             Kind::AudioFile
                                 | Kind::Sampler
                                 | Kind::Granular
+                                | Kind::Wavetable
                                 | Kind::Picture
                                 | Kind::TextFx
                         )
@@ -665,6 +666,7 @@ impl Editor {
                         Kind::AudioFile
                             | Kind::Sampler
                             | Kind::Granular
+                            | Kind::Wavetable
                             | Kind::Picture
                             | Kind::TextFx
                     )
@@ -889,6 +891,7 @@ impl Editor {
         let title = match m.kind {
             Kind::Sampler => format!("SAMPLER · {source_name}"),
             Kind::Granular => format!("GRANULAR · {source_name}"),
+            Kind::Wavetable => format!("WAVETABLE · {source_name}"),
             _ => source_name.to_string(),
         };
         let p = p.with_clip_rect(r.shrink(6.0 * self.zoom));
@@ -4527,6 +4530,8 @@ impl Editor {
                     }
                     if e.module().is_some_and(|m| matches!(m.kind,Kind::Sampler|Kind::Granular)) {
                         ui.label("Drop another audio file on this module to replace its sample and keep all connections. Sampler Position sets the region start; Granular Position sets the grain center. Trigger restarts; unpatched Trigger plays automatically.");
+                    } else if e.module().is_some_and(|m| m.kind == Kind::Wavetable) {
+                        ui.label("Drop another audio file on this module to replace its waves and keep all connections. Cable freehand lines into it to add their shapes.");
                     } else { ui.label("Position: 0…1, replaces the internal scan when connected. Negative Speed reverses. Source files are never modified."); }
                 }
                 if e.module().is_some_and(|m| squigs::live_media::is_live(m.kind)) {
@@ -5228,6 +5233,7 @@ fn parameter_scale(kind: Kind, param: Param) -> Option<f32> {
                     | Kind::Snare
                     | Kind::Hat
                     | Kind::Gendy
+                    | Kind::Wavetable
                     | Kind::ColorNoise
                     | Kind::Crackle
             ) {

@@ -26,7 +26,7 @@ For finished patches, open **Library → Examples** in the sidebar. **Modules** 
 
 ## What you can do
 
-- **Patch 79 modules.** Oscillators, filters, envelopes, effects, clocks and math. Any output can drive any input, at audio rate. See [Patching](docs/GUIDE.md#patching) and the [cheatsheet](CHEATSHEET.md).
+- **Patch 80 modules.** Oscillators, filters, envelopes, effects, clocks and math. Any output can drive any input, at audio rate. See [Patching](docs/GUIDE.md#patching) and the [cheatsheet](CHEATSHEET.md).
 - **Make feedback loops.** Connect anything back to itself, with one-sample delays shown on the cable. See [Feedback](docs/GUIDE.md#feedback).
 - **Draw sequences.** Step grids, a piano roll, curves and clock dividers. See [Sequencing](docs/GUIDE.md#sequencing-on-the-canvas) and [Keyboard, piano roll and stereo](docs/GUIDE.md#keyboard-piano-roll-and-stereo).
 - **Draw resonances.** Shape eight modes to turn noise or recordings into bells and imaginary materials. See [Drawable resonator bank](docs/GUIDE.md#drawable-resonator-bank).

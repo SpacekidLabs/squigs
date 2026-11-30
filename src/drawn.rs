@@ -5,6 +5,7 @@ use crate::{
     response,
     wavetable::{self, Cycle},
 };
+use std::sync::Arc;
 
 /// A stroke scaled to its own bounding box: x from 0 left to 1 right, y from 0 at the
 /// bottom to 1 at the top. A stroke without height sits at the top.
@@ -146,6 +147,8 @@ pub enum Table {
     /// One pass, 0…1.
     Time(Vec<f32>),
     Cycle(Box<Cycle>),
+    /// What a WAVETABLE moves through, in order.
+    Waves(Arc<Vec<Cycle>>),
     /// Impulse response of a filter.
     Filter(Vec<f32>),
     Transfer(response::Transfer),
@@ -154,6 +157,9 @@ pub enum Table {
 }
 impl Table {
     pub fn prepare(m: &Module, rate: f32) -> Self {
+        if m.kind == Kind::Wavetable {
+            return Self::Waves(waves(m));
+        }
         let Some(stroke) = &m.drawn else {
             return Self::None;
         };
@@ -174,6 +180,90 @@ impl Table {
             _ => Self::None,
         }
     }
+}
+
+/// Most waves a WAVETABLE holds.
+pub const WAVES: usize = 64;
+
+/// The cycles in an audio file: the usual frames of 2048 samples, a short file as one
+/// cycle, or pieces of any other recording, evenly spread.
+fn cycles(samples: &[f32]) -> Vec<Vec<f32>> {
+    let size = wavetable::SIZE;
+    if samples.len() < 2 {
+        return vec![];
+    }
+    if samples.len() < 2 * size && samples.len() != size {
+        let last = (samples.len() - 1) as f32;
+        let mut cycle: Vec<_> = (0..size)
+            .map(|i| read(samples, i as f32 / size as f32 * (last + 1.0) / last))
+            .collect();
+        close(&mut cycle);
+        return vec![cycle];
+    }
+    let frames = samples.len() / size;
+    let count = frames.min(WAVES);
+    (0..count)
+        .map(|i| {
+            let frame = i * (frames - 1) / (count - 1).max(1);
+            let mut cycle = samples[frame * size..(frame + 1) * size].to_vec();
+            if !samples.len().is_multiple_of(size) {
+                close(&mut cycle);
+            }
+            cycle
+        })
+        .collect()
+}
+
+type Waves = (Option<Arc<crate::media::Prepared>>, Arc<Vec<Stroke>>);
+thread_local! {
+    /// Turning a knob prepares a new graph, and the same waves with it.
+    static RECENT: std::cell::RefCell<Vec<(Waves, Arc<Vec<Cycle>>)>> = const { std::cell::RefCell::new(vec![]) };
+}
+fn waves(m: &Module) -> Arc<Vec<Cycle>> {
+    let key = (m.data.clone(), m.waves.clone());
+    RECENT.with_borrow_mut(|recent| {
+        if let Some(i) = recent.iter().position(|(k, _)| *k == key) {
+            let found = recent.remove(i);
+            recent.push(found);
+        } else {
+            let mut points = match m.data.as_ref().map(|d| &d.content) {
+                Some(crate::media::Content::Audio { samples, .. }) => cycles(samples),
+                _ => vec![],
+            };
+            for stroke in m.waves.iter() {
+                let mut cycle = stroke.over_time(wavetable::SIZE);
+                close(&mut cycle);
+                points.push(cycle);
+            }
+            points.truncate(WAVES);
+            if points.is_empty() {
+                points = own_waves();
+            }
+            let cycles = points.iter().map(|p| Cycle::new(p)).collect();
+            recent.push((key, Arc::new(cycles)));
+            if recent.len() > 4 {
+                recent.remove(0);
+            }
+        }
+        recent.last().unwrap().1.clone()
+    })
+}
+/// Sine, triangle, saw and square: what a WAVETABLE plays before it is given any.
+fn own_waves() -> Vec<Vec<f32>> {
+    let shapes: [fn(f32) -> f32; 4] = [
+        |t| (t * std::f32::consts::TAU).sin(),
+        |t| 1.0 - 4.0 * ((t + 0.25).fract() - 0.5).abs(),
+        |t| 1.0 - 2.0 * t,
+        |t| if t < 0.5 { 1.0 } else { -1.0 },
+    ];
+    shapes
+        .iter()
+        .map(|shape| {
+            (0..wavetable::SIZE)
+                .map(|i| shape(i as f32 / wavetable::SIZE as f32))
+                .collect()
+        })
+        .collect()
 }
 
 /// Reads a table at 0…1 with straight lines between its points.

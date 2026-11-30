@@ -147,7 +147,10 @@ impl Element {
             }
             module.kind = match module.data.as_ref().map(|d| d.data_type()) {
                 Some(crate::media::DataType::Audio)
-                    if matches!(module.kind, parser::Kind::Sampler | parser::Kind::Granular) =>
+                    if matches!(
+                        module.kind,
+                        parser::Kind::Sampler | parser::Kind::Granular | parser::Kind::Wavetable
+                    ) =>
                 {
                     module.kind
                 }

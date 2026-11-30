@@ -47,6 +47,7 @@ impl Graph {
             }
         }
         let ids: HashMap<_, _> = g.nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
+        let mut drawn_waves = vec![];
         let mut spoken_sources = std::collections::HashSet::new();
         // Explicit delays are installed first. Prefer immediate edges when choosing
         // automatic causal boundaries; drawing positions never affect execution.
@@ -137,6 +138,20 @@ impl Graph {
                     ));
                     continue;
                 }
+                if kind == crate::parser::Kind::Wavetable && to.parameter.is_none() {
+                    let source = project
+                        .elements
+                        .iter()
+                        .find(|s| Some(s.id) == from.attached);
+                    if let Some(Drawing::Freehand { points }) = source.map(|s| &s.drawing) {
+                        // The drawing itself goes in, not what it plays.
+                        if let Some(stroke) = crate::drawn::Stroke::new(points) {
+                            let left = points.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
+                            drawn_waves.push((b, left, stroke));
+                        }
+                        continue;
+                    }
+                }
                 if let Some(param) = to.parameter {
                     if !kind.parameters().contains(&param) {
                         g.warnings.push(format!(
@@ -187,6 +202,11 @@ impl Graph {
                     conversion: e.conversion,
                 });
             }
+        }
+        // From left to right, as they lie on the canvas.
+        drawn_waves.sort_by(|a, b| a.1.total_cmp(&b.1));
+        for (node, _, stroke) in drawn_waves {
+            std::sync::Arc::make_mut(&mut g.nodes[node].module.waves).push(stroke);
         }
         let mut degree = vec![0usize; g.nodes.len()];
         for e in g.edges.iter().filter(|e| !e.feedback) {
@@ -352,9 +372,19 @@ pub fn interpret_new_connection(project: &mut Project, wire: Id) {
             );
             amount = 1.0;
             mapping = Mapping::Replace;
+        } else if target.kind == Kind::Wavetable
+            && project
+                .element(from.attached.unwrap())
+                .is_some_and(|e| matches!(e.drawing, Drawing::Freehand { .. }))
+        {
+            // A line drawn into it, as one more wave.
         } else if !target.kind.has_input() {
             parameter = Some(match target.kind {
                 Kind::Adsr => Param::Gate,
+                Kind::Wavetable => match crate::lines::carries(&source, from.output) {
+                    crate::lines::Carries::Pitch => Param::Frequency,
+                    _ => Param::Position,
+                },
                 Kind::Synth => match crate::lines::carries(&source, from.output) {
                     crate::lines::Carries::Pitch => Param::Frequency,
                     crate::lines::Carries::Event => Param::Gate,
@@ -368,6 +398,16 @@ pub fn interpret_new_connection(project: &mut Project, wire: Id) {
             });
             amount = parameter.unwrap().default_amount();
             mapping = Mapping::Replace;
+            if target.kind == Kind::Wavetable && parameter == Some(Param::Position) {
+                amount = 1.0;
+                if source.kind == Kind::Lfo || source.kind == Kind::Osc {
+                    // −1…1 becomes 0…1.
+                    amount = 0.5;
+                    offset = 0.5;
+                }
+            } else if target.kind == Kind::Wavetable {
+                amount = 1.0;
+            }
             if target.kind == Kind::Synth {
                 match parameter {
                     // The pitch of whichever source, as it is.

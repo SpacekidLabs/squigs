@@ -21,3 +21,4 @@
 - **Filter models:** LPF, HPF, BPF and NOTCH offer LADDER and GRIT beside CLEAN, which stays the default.
 - **SYNTH:** a whole voice in one box; drop KEYBOARD's Pitch and Gate on it.
 - **Noise and chaos:** COLOR NOISE, DUST, CRACKLE, LOGISTIC, LORENZ and GENDY, and a board with all of them.
+- **WAVETABLE** morphs through drawn lines or the waves in an audio file.

@@ -403,6 +403,9 @@ struct State {
     weights: [f32; 3],
     filter: [f32; 2],
     colored: crate::filters::Colored,
+    join: crate::units::Join,
+    /// What it plays has been replaced.
+    rejoin: bool,
     delay: Vec<f32>,
     cursor: usize,
     noise: u32,
@@ -439,6 +442,8 @@ impl State {
             },
             weights,
             filter: [0.0; 2],
+            join: Default::default(),
+            rejoin: false,
             colored: {
                 let mut colored = crate::filters::Colored::default();
                 colored.reset(m.model);
@@ -457,6 +462,8 @@ impl State {
             release_step: 0.0,
             held: if m.kind == Kind::Keyboard {
                 m.note
+            } else if m.kind == Kind::Wavetable {
+                m.position.clamp(0.0, 1.0)
             } else {
                 0.0
             },
@@ -617,6 +624,9 @@ impl Engine {
                     std::mem::swap(&mut self.frames[i], &mut old.frames[j]);
                 }
                 std::mem::swap(&mut v.state, &mut old.voices[j].state);
+                v.state.rejoin = v.target.data != old.voices[j].target.data
+                    || v.target.waves != old.voices[j].target.waves
+                    || v.target.drawn != old.voices[j].target.drawn;
                 if v.target.speech != old.voices[j].target.speech {
                     v.state.speech = crate::speech::Voice::default();
                 }
@@ -661,6 +671,8 @@ impl Engine {
             s.weights[m.wave as usize] = 1.0;
             s.filter = [0.0; 2];
             s.colored.reset(m.model);
+            s.join = Default::default();
+            s.rejoin = false;
             s.delay.fill(0.0);
             s.cursor = 0;
             s.noise = (voice.id as u32)
@@ -673,6 +685,8 @@ impl Engine {
             s.release_step = 0.0;
             s.held = if m.kind == Kind::Keyboard {
                 m.note
+            } else if m.kind == Kind::Wavetable {
+                m.position.clamp(0.0, 1.0)
             } else {
                 0.0
             };
@@ -1116,6 +1130,27 @@ impl Engine {
                         .as_mut()
                         .expect("unit prepared with voice")
                         .process(input, &m, self.rate, &mut ports)
+                }
+                Kind::Wavetable => {
+                    let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
+                    // Half a millisecond takes the edge off a jump and lets audio through.
+                    let position = finite(m.position).clamp(0.0, 1.0);
+                    s.held += (position - s.held) * (1.0 - (-1.0 / (0.0005 * self.rate)).exp());
+                    let x = match &v.table {
+                        Table::Waves(waves) => {
+                            let at = s.held * (waves.len() - 1) as f32;
+                            let i = (at as usize).min(waves.len() - 1);
+                            let next = (i + 1).min(waves.len() - 1);
+                            let a = waves[i].read(s.phase, dt);
+                            let b = waves[next].read(s.phase, dt);
+                            a + (b - a) * (at - i as f32)
+                        }
+                        _ => 0.0,
+                    };
+                    s.phase = (s.phase + dt).rem_euclid(1.0);
+                    let x = s.join.process(x, s.rejoin, self.rate);
+                    s.rejoin = false;
+                    x * m.amplitude
                 }
                 Kind::LineWave => {
                     let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;

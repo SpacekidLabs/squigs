@@ -56,6 +56,15 @@ pub const MODULES: &[Entry] = &[
         aliases: "SYNTH VOICE",
     },
     Entry {
+        code: "WAVETABLE",
+        kind: Kind::Wavetable,
+        category: "Sources",
+        description: "Morph through waves: freehand lines cabled into it, or an audio file dropped on it.",
+        example: "WAVETABLE\n220 Hz\nPOSITION 0",
+        parameters: "Position 0–1 moves through the waves, at audio rate if you like; Frequency; Gain. Lines count from left to right; a file is read in frames of 2048 samples, a short one as a single cycle; up to 64 waves, files before lines. Without any: sine, triangle, saw, square.",
+        aliases: "WAVE TABLE",
+    },
+    Entry {
         code: "KICK",
         kind: Kind::Kick,
         category: "Sources",
