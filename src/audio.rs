@@ -404,6 +404,7 @@ struct State {
     filter: [f32; 2],
     colored: crate::filters::Colored,
     join: crate::units::Join,
+    additive: crate::drawn::Additive,
     /// What it plays has been replaced.
     rejoin: bool,
     delay: Vec<f32>,
@@ -443,6 +444,7 @@ impl State {
             weights,
             filter: [0.0; 2],
             join: Default::default(),
+            additive: Default::default(),
             rejoin: false,
             colored: {
                 let mut colored = crate::filters::Colored::default();
@@ -672,6 +674,7 @@ impl Engine {
             s.filter = [0.0; 2];
             s.colored.reset(m.model);
             s.join = Default::default();
+            s.additive = Default::default();
             s.rejoin = false;
             s.delay.fill(0.0);
             s.cursor = 0;
@@ -1151,6 +1154,15 @@ impl Engine {
                     let x = s.join.process(x, s.rejoin, self.rate);
                     s.rejoin = false;
                     x * m.amplitude
+                }
+                Kind::LinePartials => {
+                    let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
+                    match &v.table {
+                        Table::Partials(drawn) => {
+                            s.additive.process(drawn, dt, self.rate) * m.amplitude
+                        }
+                        _ => 0.0,
+                    }
                 }
                 Kind::LineWave => {
                     let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;

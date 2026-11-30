@@ -86,7 +86,8 @@ A drawn line is decoration until a cable joins it to a module (**A**, then drag 
   - **Spectrum:** same axes as the filter, but the drawn balance replaces the sound's own instead of adding to it. Delays by 1024 samples (21 ms at 48 kHz).
 
   Where a response line passes the same point twice, the later part of the stroke counts.
-- **Freehand line:** its cables decide. Only outputs: a **waveform**. A cable into its Trigger: a **motion**. Sound going in: a **filter**. A cable dropped on the line itself goes to Frequency if it carries a pitch, to Trigger if it carries a gate or trigger, and otherwise counts as sound. The inspector (double-click the line) can override the choice, also with a distortion or a spectrum.
+- **Freehand line:** its cables decide. Only outputs: a **waveform**. A cable into its Trigger: a **motion**. Sound going in: a **filter**. A cable dropped on the line itself goes to Frequency if it carries a pitch, to Trigger if it carries a gate or trigger, and otherwise counts as sound. The inspector (double-click the line) can override the choice, also with a distortion, a spectrum or a set of partials.
+  - **Set of partials:** the height sets the levels of 64 partials of Frequency, the first at the left end, the lowest point silent.
 
 ## Patching
 

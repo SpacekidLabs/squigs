@@ -86,6 +86,7 @@ pub enum Kind {
     LineFilter,
     LineShape,
     LineSpectrum,
+    LinePartials,
 }
 
 impl Kind {
@@ -175,6 +176,7 @@ impl Kind {
             Self::LineMotion => "Drawn envelope or motion",
             Self::LineFilter => "Drawn filter",
             Self::LineShape => "Drawn distortion",
+            Self::LinePartials => "Drawn partials",
             Self::LineSpectrum => "Drawn spectrum",
         }
     }
@@ -324,6 +326,7 @@ impl Kind {
                 | Self::Gendy
                 | Self::Wavetable
                 | Self::LineWave
+                | Self::LinePartials
                 | Self::LineMotion
         )
     }
@@ -384,7 +387,9 @@ impl Kind {
                 Amplitude,
             ],
             Self::Convert => &[Select, Amplitude],
-            Self::Osc | Self::Lfo | Self::Ring | Self::LineWave => &[Frequency, Amplitude],
+            Self::Osc | Self::Lfo | Self::Ring | Self::LineWave | Self::LinePartials => {
+                &[Frequency, Amplitude]
+            }
             Self::Kick => &[Trigger, Velocity, Frequency, Depth, Decay, Drive, Amplitude],
             Self::Snare => &[
                 Trigger, Velocity, Frequency, Decay, Mix, Brightness, Amplitude,
@@ -1300,6 +1305,7 @@ impl Module {
                 Kind::Osc
                     | Kind::Noise
                     | Kind::LineWave
+                    | Kind::LinePartials
                     | Kind::Synth
                     | Kind::ColorNoise
                     | Kind::Crackle
@@ -1543,6 +1549,7 @@ pub fn parse(text: &str) -> Option<Module> {
         "LINE MOTION" => Kind::LineMotion,
         "LINE FILTER" => Kind::LineFilter,
         "LINE SHAPE" => Kind::LineShape,
+        "LINE PARTIALS" => Kind::LinePartials,
         "LINE SPECTRUM" => Kind::LineSpectrum,
         "WRAP" | "WAVEWRAP" | "WAVE WRAPPER" => Kind::Wrap,
         _ => return None,

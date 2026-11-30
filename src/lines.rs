@@ -20,6 +20,8 @@ pub enum Role {
     Filter,
     Distortion,
     Spectrum,
+    /// Chosen only: the level of each partial of a sound, from left to right.
+    Partials,
 }
 impl Role {
     /// The module name its settings start with.
@@ -32,6 +34,7 @@ impl Role {
             Self::Filter => "LINE FILTER",
             Self::Distortion => "LINE SHAPE",
             Self::Spectrum => "LINE SPECTRUM",
+            Self::Partials => "LINE PARTIALS",
         }
     }
     /// What the canvas calls it.
@@ -44,18 +47,20 @@ impl Role {
             Self::Filter => "filter",
             Self::Distortion => "distortion",
             Self::Spectrum => "spectrum",
+            Self::Partials => "set of partials",
         }
     }
     fn exposed(self) -> Vec<Param> {
         match self {
-            Self::Wave => vec![Param::Frequency],
+            Self::Wave | Self::Partials => vec![Param::Frequency],
             Self::Motion => vec![Param::Trigger, Param::Time],
             _ => vec![],
         }
     }
     /// What a freehand line can be told to be.
-    pub const CHOICES: [Self; 5] = [
+    pub const CHOICES: [Self; 6] = [
         Self::Wave,
+        Self::Partials,
         Self::Motion,
         Self::Filter,
         Self::Distortion,
@@ -645,6 +650,106 @@ pub(crate) mod tests {
             for (i, x) in first.iter().enumerate() {
                 engine.sample(true, false);
                 assert_eq!(engine.value(line), Some(*x), "{role:?} {i}");
+            }
+        }
+    }
+
+    /// A line whose height at each partial is `level`, told to be partials.
+    fn partials(p: &mut Project, hz: f32, level: impl Fn(usize) -> f32) -> Id {
+        let points = (0..crate::drawn::PARTIALS)
+            .map(|i| [i as f32 * 8.0, -400.0 * level(i + 1)])
+            .collect();
+        let line = p.add(Drawing::Freehand { points }, INK);
+        let out = boxed(p, "OUT");
+        cable(p, line, out, None);
+        let drawn = p.element_mut(line).unwrap().line.as_mut().unwrap();
+        drawn.chosen = Some(Role::Partials);
+        p.update_lines();
+        let text = p.element_mut(line).unwrap().text_mut().unwrap();
+        Param::Frequency.write(text, hz);
+        Param::Amplitude.write(text, 1.0);
+        line
+    }
+    fn spectrum_of(p: &Project, line: Id) -> Vec<f32> {
+        const N: usize = 16_384;
+        let mut engine = Engine::new(&Graph::from_project(p), 48_000.0);
+        let mut data: Vec<_> = (0..4800 + N)
+            .map(|_| {
+                engine.sample(true, false);
+                crate::fft::Complex::new(engine.value(line).unwrap(), 0.0)
+            })
+            .collect::<Vec<_>>()
+            .split_off(4800);
+        crate::fft::Fft::new(N).forward(&mut data);
+        data[..N / 2].iter().map(|x| x.magnitude()).collect()
+    }
+
+    #[test]
+    fn drawn_partials_have_their_drawn_levels() {
+        // Two hills; partial 40 is the lowest, at nothing.
+        let level = |n: usize| match n {
+            1 => 1.0,
+            40 => 0.0,
+            _ => 0.1 + 0.8 * (n as f32 * 0.21).sin().powi(2),
+        };
+        let mut p = Project::empty();
+        let bin = 100;
+        let hz = bin as f32 * 48_000.0 / 16_384.0;
+        let line = partials(&mut p, hz, level);
+        let loaded = crate::project::decode(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(loaded, p);
+        assert_eq!(loaded.element(line).unwrap().role(), Role::Partials);
+        let found = spectrum_of(&loaded, line);
+        for n in 1..=crate::drawn::PARTIALS {
+            let ratio = found[n * bin] / found[bin];
+            assert!(
+                (ratio - level(n)).abs() < 0.005,
+                "{n}: {ratio} for {}",
+                level(n)
+            );
+        }
+    }
+
+    #[test]
+    fn partials_above_half_the_rate_are_left_out() {
+        for bin in [700usize, 1601, 3001, 6007] {
+            let mut p = Project::empty();
+            let hz = bin as f32 * 48_000.0 / 16_384.0;
+            // Every partial at full level but the last.
+            let line = partials(&mut p, hz, |n| (n < 64) as u8 as f32);
+            let found = spectrum_of(&p, line);
+            let top = found.iter().fold(0.0f32, |m, x| m.max(*x));
+            for (k, x) in found.iter().enumerate() {
+                if k % bin != 0 || k == 0 {
+                    assert!(*x < top * 1.0e-3, "{hz} Hz: bin {k} at {}", x / top);
+                }
+            }
+            assert!(found[bin] > top * 0.5);
+        }
+    }
+
+    #[test]
+    fn redrawing_partials_does_not_click() {
+        let mut p = Project::empty();
+        let line = partials(&mut p, 80.0, |n| (n == 1) as u8 as f32);
+        let mut engine = Engine::new(&Graph::from_project(&p), 48_000.0);
+        let mut last = 0.0f32;
+        for round in 0..6 {
+            let height = [1usize, 2, 3][round % 3];
+            let points = (0..crate::drawn::PARTIALS)
+                .map(|i| [i as f32 * 8.0, -400.0 * (i + 1 == height) as u8 as f32])
+                .collect();
+            p.element_mut(line).unwrap().drawing = Drawing::Freehand { points };
+            let mut next = Engine::new(&Graph::from_project(&p), 48_000.0);
+            next.inherit(&mut engine);
+            engine = next;
+            for _ in 0..5003 {
+                engine.sample(true, false);
+                let x = engine.value(line).unwrap();
+                // The steepest of these partials, or two of them while they pass over.
+                let limit = std::f32::consts::TAU * 80.0 * 5.0 / 48_000.0;
+                assert!((x - last).abs() < limit, "{}", (x - last).abs());
+                last = x;
             }
         }
     }

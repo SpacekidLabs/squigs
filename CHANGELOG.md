@@ -22,3 +22,4 @@
 - **SYNTH:** a whole voice in one box; drop KEYBOARD's Pitch and Gate on it.
 - **Noise and chaos:** COLOR NOISE, DUST, CRACKLE, LOGISTIC, LORENZ and GENDY, and a board with all of them.
 - **WAVETABLE** morphs through drawn lines or the waves in an audio file.
+- **Drawn partials:** choose "set of partials" for a freehand line and its height sets 64 partials, from left to right.

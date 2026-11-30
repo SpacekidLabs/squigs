@@ -141,6 +141,64 @@ fn close(cycle: &mut [f32]) {
 pub const TIME_POINTS: usize = 2048;
 const CURVE_POINTS: usize = 1025;
 
+/// How many partials a drawn sound has.
+pub const PARTIALS: usize = 64;
+
+/// A sum of partials whose levels glide to the drawn ones.
+pub struct Additive {
+    levels: Option<[f32; PARTIALS]>,
+    scale: f32,
+    phase: f64,
+}
+impl Default for Additive {
+    fn default() -> Self {
+        Self {
+            levels: None,
+            scale: 0.0,
+            phase: 0.0,
+        }
+    }
+}
+impl Additive {
+    /// `step` is the part of the fundamental's cycle moved per sample.
+    pub fn process(&mut self, drawn: &[f32; PARTIALS], step: f32, rate: f32) -> f32 {
+        // Equally loud whatever is drawn.
+        let power: f32 = drawn.iter().map(|x| x * x).sum();
+        let scale = if power > 1.0e-6 {
+            power.sqrt().recip()
+        } else {
+            0.0
+        };
+        if self.levels.is_none() {
+            self.scale = scale;
+        }
+        let k = 1.0 - (-1.0 / (0.01 * rate)).exp();
+        self.scale += k * (scale - self.scale);
+        let levels = self.levels.get_or_insert(*drawn);
+        // Each partial is the one before, turned on by the first.
+        let angle = self.phase * std::f64::consts::TAU;
+        let (sin, cos) = angle.sin_cos();
+        let (mut s, mut c) = (sin, cos);
+        let mut sum = 0.0f64;
+        for (i, (level, drawn)) in levels.iter_mut().zip(drawn).enumerate() {
+            *level += k * (drawn - *level);
+            let n = (i + 1) as f32;
+            // Gone before half the rate, without a jump when the pitch moves.
+            let room = ((0.49 - n * step.abs()) * 50.0).clamp(0.0, 1.0);
+            if room <= 0.0 {
+                // Those above are out of reach too, but still glide.
+                continue;
+            }
+            // Every other pair upside down, which keeps the peaks apart.
+            let sign = if i % 4 < 2 { 1.0 } else { -1.0 };
+            sum += s * (*level * room) as f64 * sign;
+            (s, c) = (s * cos + c * sin, c * cos - s * sin);
+        }
+        self.phase = (self.phase + step as f64).rem_euclid(1.0);
+        sum as f32 * self.scale
+    }
+}
+
 /// What a voice reads while playing. Never changed by the audio thread.
 pub enum Table {
     None,
@@ -152,6 +210,8 @@ pub enum Table {
     /// Impulse response of a filter.
     Filter(Vec<f32>),
     Transfer(response::Transfer),
+    /// Level of every partial.
+    Partials(Box<[f32; PARTIALS]>),
     /// Gain of every bin.
     Spectrum(Vec<f32>),
 }
@@ -168,6 +228,10 @@ impl Table {
                 let mut cycle = stroke.over_time(wavetable::SIZE);
                 close(&mut cycle);
                 Self::Cycle(Box::new(Cycle::new(&cycle)))
+            }
+            Kind::LinePartials => {
+                let drawn = stroke.over_x(PARTIALS);
+                Self::Partials(Box::new(std::array::from_fn(|i| drawn[i])))
             }
             Kind::LineMotion => Self::Time(stroke.over_time(TIME_POINTS)),
             Kind::LineFilter => Self::Filter(response::filter(&stroke.over_x(CURVE_POINTS), rate)),
