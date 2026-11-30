@@ -716,6 +716,19 @@ impl Engine {
             .position(|v| v.id == id)
             .map(|i| self.values[i])
     }
+    /// One of a box's outputs after the last sample.
+    pub fn output(&self, id: Id, output: Output) -> Option<f32> {
+        self.voices
+            .iter()
+            .position(|v| v.id == id)
+            .map(|i| self.auxiliary[i][output as usize])
+    }
+    pub fn monitor(&self, id: Id) -> Option<Arc<Monitor>> {
+        self.voices
+            .iter()
+            .find(|v| v.id == id)
+            .map(|v| v.monitor.clone())
+    }
     /// The exact completed medium currently read by the signal outputs.
     pub fn media_frame(&self, id: Id) -> Option<&crate::live_media::Frame> {
         self.voices

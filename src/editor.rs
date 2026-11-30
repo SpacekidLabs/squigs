@@ -3,6 +3,7 @@ mod controls;
 mod instruments;
 mod library;
 mod meter;
+mod midi;
 mod resonator;
 mod settings;
 mod signals;
@@ -236,6 +237,12 @@ pub struct Editor {
     recovered_from: Option<PathBuf>,
     settings: settings::Settings,
     signals: signals::Signals,
+    midi: midi::Shared,
+    /// Only in the real app.
+    midi_devices: Option<midi::Devices>,
+    /// The control that takes the next knob that moves.
+    midi_learn: Option<Id>,
+    knob_moved: Option<std::time::Instant>,
     /// Only set in the real app; tests never touch the user's settings.
     settings_path: Option<PathBuf>,
 }
@@ -264,6 +271,7 @@ impl Editor {
             editor.open_audio(editor.settings.output_device.clone());
             editor.restore_session();
             editor.start_autosave();
+            editor.start_midi();
             editor
         }
     }
@@ -390,6 +398,10 @@ impl Editor {
             recovered_from: None,
             settings: Default::default(),
             signals: Default::default(),
+            midi: Default::default(),
+            midi_devices: None,
+            midi_learn: None,
+            knob_moved: None,
             settings_path: None,
         }
     }
@@ -1416,6 +1428,7 @@ impl Editor {
                 a.restart();
             }
         }
+        self.midi_settings_ui(ui);
         self.costs_ui(ui);
         ui.add_space(20.0);
         if ui.button("Keyboard & module guide    F1").clicked() {
@@ -4656,6 +4669,7 @@ impl Editor {
                     ui.add(egui::Slider::new(&mut e.bend, -500.0..=500.0).text("Curve"));
                     if ui.button("Reset curve").clicked() { e.bend = 0.0; }
                 }
+                self.midi_control_ui(ui, id);
                 if let Some(monitor)=&monitor { scope_widget(ui, monitor); }
                 ui.separator();
                 done = ui.button("Done").clicked();
@@ -5099,6 +5113,7 @@ impl eframe::App for Editor {
         }
         self.poll_media(ctx);
         self.poll_signals(ctx);
+        self.poll_midi(ctx);
         self.library.poll(ctx);
         if self.sidebar_hidden || self.sidebar != Some(SidebarTab::Library) {
             self.library.stop_audio();

@@ -35,7 +35,7 @@ For finished patches, open **Library → Examples** in the sidebar. **Modules** 
 - **Make it talk.** Text becomes speech with a macOS voice, with no cloud service. See [Files and local speech](docs/GUIDE.md#files-and-local-speech).
 - **Record.** The Record button saves the live sketch as a stereo WAV.
 
-Squigs is experimental. It doesn't decode video or MIDI files, take MIDI or microphone input, host plugins, or nest patches inside modules.
+Squigs is experimental. It doesn't decode video or MIDI files, take microphone input, host plugins, or nest patches inside modules.
 
 ## Build from source
 

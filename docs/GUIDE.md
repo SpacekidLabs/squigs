@@ -141,6 +141,12 @@ TRANSPOSE shifts a pitch signal in Hz by semitones (+12 doubles it); it does not
 
 Blue **+** buttons are centered on each module and sit above the displayed or ghost parameter stack.
 
+## MIDI
+
+Every connected MIDI device plays every KEYBOARD while the transport is running, with velocity and last-note priority; a note played with the mouse or the computer keyboard takes over while it is held. Unplugging a device releases its notes. Devices can come and go; Settings lists them. Sustain pedal, pitch bend and channel selection are not handled.
+
+To move a control with a knob, open the inspector of a KNOB, FADER, TOGGLE, SLIDER or fader line, click **Assign a MIDI knob** and turn the knob. The sketch remembers the controller and its channel, on any device. A turn is one undo step.
+
 ## Sampler and Granular
 
 Add **SAMPLER** or **GRANULAR** from Modules → Sources, then drop an audio file

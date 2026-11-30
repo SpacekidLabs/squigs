@@ -190,6 +190,7 @@ impl Editor {
             } else {
                 None
             };
+        let mut keyboards = vec![];
         if let Some(audio) = &self.audio {
             for node in self
                 .graph
@@ -197,8 +198,7 @@ impl Editor {
                 .iter()
                 .filter(|n| n.module.kind == Kind::Keyboard)
             {
-                let note = if let Some((id, n)) = mouse.filter(|(id, _)| *id == node.id) {
-                    let _ = id;
+                let note = if let Some((_, n)) = mouse.filter(|(id, _)| *id == node.id) {
                     Some(n)
                 } else if enabled && selected == Some(node.id) {
                     self.keyboard_keys
@@ -212,10 +212,11 @@ impl Editor {
                     None
                 };
                 if let Some(monitor) = audio.monitor(node.id) {
-                    monitor.play_note(note, node.module.velocity);
+                    keyboards.push((monitor, note, node.module.velocity));
                 }
             }
         }
+        self.midi.notes.lock().unwrap().perform(keyboards);
     }
     fn roll_cell(&self, id: Id, pos: Pos2) -> Option<(usize, u8)> {
         let r = self.instrument_rect(id)?;

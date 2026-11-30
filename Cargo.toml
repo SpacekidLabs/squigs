@@ -16,6 +16,7 @@ image = { version = "=0.25.10", default-features = false, features = ["png", "jp
 hound = "=3.5.1"
 symphonia = { version = "=0.5.5", default-features = false, features = ["wav", "aiff", "pcm", "mp3", "flac", "ogg", "vorbis", "aac", "isomp4"] }
 base64 = "=0.22.1"
+midir = "=0.9.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

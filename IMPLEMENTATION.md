@@ -45,7 +45,7 @@ Added KEYBOARD, PIANO ROLL, PAN, TRANSPOSE and COMPRESSOR. Keyboard performance 
 
 PAN stereo pairs are preserved on a direct main-output connection to OUT; scalar routes and independent Left/Right outputs retain explicit semantics. OUT has additional left/right signal inputs. Device output and live/offline WAV writers preserve stereo with independent final DC removal and speaker protection. Capture queues whole stereo frames so an overflow cannot swap channel alignment. Mono patches are duplicated equally, preserving prior output behavior.
 
-Canvas interactions support piano note creation, movement, resizing, velocity editing and deletion with one undo record per gesture; keyboard performance does not change history. Root controls the pitch viewport. The blue plus now shares the module horizontal center and clears the parameter stack. Library includes a playable Keys, notes & stereo board. Keyboard and roll are monophonic, not MIDI device support or polyphonic voice allocation.
+Canvas interactions support piano note creation, movement, resizing, velocity editing and deletion with one undo record per gesture; keyboard performance does not change history. Root controls the pitch viewport. The blue plus now shares the module horizontal center and clears the parameter stack. Library includes a playable Keys, notes & stereo board. Keyboard and roll are monophonic, not polyphonic voice allocation.
 
 ## Local file browser (0.6.0)
 

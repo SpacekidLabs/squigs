@@ -91,6 +91,9 @@ pub struct Element {
     /// Only for lines that are or were connected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<crate::lines::Line>,
+    /// The MIDI knob that moves this control.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi: Option<crate::midi::Knob>,
     pub drawing: Drawing,
 }
 
@@ -723,6 +726,7 @@ impl Project {
             expanded_size: None,
             conversion: crate::media::Conversion::Direct,
             line: None,
+            midi: None,
             drawing,
         });
         id
