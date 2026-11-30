@@ -1,0 +1,646 @@
+{
+  "version": 2,
+  "title": "Drum machine",
+  "elements": [
+    {
+      "id": 1,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            0.0,
+            215.0
+          ],
+          "size": [
+            150.0,
+            80.0
+          ],
+          "text": "CLOCK\nBPM 480"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "ClockInput"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            225.0,
+            215.0
+          ],
+          "size": [
+            360.0,
+            170.0
+          ],
+          "text": "STEPS\nLENGTH 16\nGATES 1 0 0 0 0 0 1 0 0 0 1 0 0 0 0 0\nROW 0 0 0 0 1 0 0 0 0 0 0 0 1 0 0 1\nROW 1 0 1 1 1 0 1 0 1 0 1 1 1 0 1 1"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            750.0,
+            0.0
+          ],
+          "size": [
+            150.0,
+            80.0
+          ],
+          "text": "KICK\nFREQ 48\nDECAY 400 ms"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            750.0,
+            215.0
+          ],
+          "size": [
+            150.0,
+            80.0
+          ],
+          "text": "SNARE"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Decay"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            750.0,
+            430.0
+          ],
+          "size": [
+            150.0,
+            80.0
+          ],
+          "text": "HAT\nGAIN 0.5"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            450.0,
+            559.0
+          ],
+          "size": [
+            150.0,
+            80.0
+          ],
+          "text": "RANDOM\n4 Hz\nGAIN 0.06"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [
+        "Operand",
+        "InputC"
+      ],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1050.0,
+            172.0
+          ],
+          "size": [
+            270.0,
+            150.0
+          ],
+          "text": "MIX"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": true,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "exposed": [],
+      "conversion": "Direct",
+      "drawing": {
+        "Rectangle": {
+          "position": [
+            1425.0,
+            172.0
+          ],
+          "size": [
+            150.0,
+            80.0
+          ],
+          "text": "OUT\nGAIN 0.7"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 1,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 2,
+            "output": "Main",
+            "parameter": "ClockInput"
+          }
+        }
+      }
+    },
+    {
+      "id": 10,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 2,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 11,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 2,
+            "output": "Row2",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 12,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 2,
+            "output": "Row3",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 13,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 6,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": "Decay"
+          }
+        }
+      }
+    },
+    {
+      "id": 14,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 3,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 15,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 4,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": "Operand"
+          }
+        }
+      }
+    },
+    {
+      "id": 16,
+      "color": [
+        90,
+        170,
+        102
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 5,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": "InputC"
+          }
+        }
+      }
+    },
+    {
+      "id": 17,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 28.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Arrow": {
+          "from": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 7,
+            "output": "Main",
+            "parameter": null
+          },
+          "to": {
+            "position": [
+              0.0,
+              0.0
+            ],
+            "attached": 8,
+            "output": "Main",
+            "parameter": null
+          }
+        }
+      }
+    },
+    {
+      "id": 18,
+      "color": [
+        205,
+        207,
+        208
+      ],
+      "compact": false,
+      "font_size": 44.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Text": {
+          "position": [
+            0.0,
+            -230.0
+          ],
+          "text": "Drum machine"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "color": [
+        96,
+        166,
+        214
+      ],
+      "compact": false,
+      "font_size": 22.0,
+      "bend": 0.0,
+      "amount": 1.0,
+      "offset": 0.0,
+      "mapping": "Linear",
+      "timing": "Auto",
+      "conversion": "Direct",
+      "drawing": {
+        "Text": {
+          "position": [
+            4.0,
+            -165.0
+          ],
+          "text": "Paint the three rows: KICK, SNARE and HAT. A random voltage moves the hat's decay."
+        }
+      }
+    }
+  ],
+  "next_id": 20
+}

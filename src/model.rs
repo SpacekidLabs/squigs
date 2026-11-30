@@ -94,6 +94,9 @@ pub struct Element {
     /// The MIDI knob that moves this control.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midi: Option<crate::midi::Knob>,
+    /// Makes the box a frame around others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<crate::frames::Frame>,
     pub drawing: Drawing,
 }
 
@@ -106,6 +109,9 @@ fn unity() -> f32 {
 
 impl Element {
     pub fn module(&self) -> Option<parser::Module> {
+        if self.group.is_some() {
+            return None;
+        }
         let text = match &self.drawing {
             Drawing::Rectangle { text, .. } => text,
             Drawing::Text { text, .. } => {
@@ -316,6 +322,10 @@ impl Default for Project {
         p.element_mut(1).unwrap().font_size = 42.0;
         p
     }
+}
+
+fn renamed(id: &mut Id, map: &std::collections::HashMap<Id, Id>) -> bool {
+    map.get(id).map(|new| *id = *new).is_some()
 }
 
 impl Project {
@@ -730,6 +740,7 @@ impl Project {
             conversion: crate::media::Conversion::Direct,
             line: None,
             midi: None,
+            group: None,
             drawing,
         });
         id
@@ -749,6 +760,10 @@ impl Project {
         for e in &mut other.elements {
             e.id = map[&e.id];
             e.translate(delta);
+            if let Some(group) = &mut e.group {
+                group.members.retain_mut(|id| renamed(id, &map));
+                group.ports.retain_mut(|port| renamed(&mut port.id, &map));
+            }
             if let Drawing::Arrow { from, to } = &mut e.drawing {
                 from.attached = from.attached.and_then(|id| map.get(&id).copied());
                 to.attached = to.attached.and_then(|id| map.get(&id).copied());
@@ -775,6 +790,9 @@ impl Project {
     /// World-space chip bounds shared by rendering, hit testing and attachment geometry.
     pub fn parameter_bounds(&self, id: Id, parameter: Param) -> Option<(Point, Point)> {
         let e = self.element(id)?;
+        if self.hidden_by(id).is_some() {
+            return self.port_chip(id, parameter);
+        }
         let (position, size) = e.frame()?;
         let m = e.module()?;
         let params = e.visible_parameters(m.kind);
@@ -798,6 +816,9 @@ impl Project {
             return Some(bounds);
         }
         let e = self.element(id)?;
+        if self.hidden_by(id).is_some() {
+            return None;
+        }
         let module = e.module()?;
         let (position, size) = e.frame()?;
         let shown = e.visible_parameters(module.kind);
@@ -829,6 +850,9 @@ impl Project {
             .and_then(|(id, param)| self.parameter_bounds(id, param))
         {
             return [position[0] + size[0] / 2.0, position[1] + size[1] / 2.0];
+        }
+        if let Some(at) = self.body_port(endpoint) {
+            return at;
         }
         endpoint
             .attached
@@ -871,6 +895,9 @@ impl Project {
         (self.output_point(from, toward), self.boundary(to, toward))
     }
     pub fn output_position(&self, id: Id, output: crate::parser::Output) -> Option<Point> {
+        if self.hidden_by(id).is_some() {
+            return self.port_position(id, crate::frames::Side::Output(output));
+        }
         let (position, size) = self.element(id)?.frame()?;
         let module = self.element(id)?.module()?;
         let outputs = module.outputs();
@@ -923,6 +950,9 @@ impl Project {
             .and_then(|id| self.output_position(id, endpoint.output))
             .unwrap_or_else(|| self.boundary(endpoint, toward))
     }
+    fn body_port(&self, endpoint: &Endpoint) -> Option<Point> {
+        self.port_position(endpoint.attached?, crate::frames::Side::Body)
+    }
     fn boundary(&self, endpoint: &Endpoint, toward: Point) -> Point {
         if let Some((position, size)) = endpoint
             .attached
@@ -930,6 +960,9 @@ impl Project {
             .and_then(|(id, param)| self.parameter_bounds(id, param))
         {
             return [position[0], position[1] + size[1] / 2.0];
+        }
+        if let Some(at) = self.body_port(endpoint) {
+            return at;
         }
         if let Some((position, size)) = endpoint
             .attached

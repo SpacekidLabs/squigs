@@ -1,5 +1,6 @@
 mod autosave;
 mod controls;
+mod frames;
 mod instruments;
 mod library;
 mod meter;
@@ -66,6 +67,7 @@ enum Tool {
     Text,
     Pencil,
     Line,
+    Frame,
 }
 impl Tool {
     fn hint(self) -> &'static str {
@@ -77,6 +79,9 @@ impl Tool {
             Self::Text => "Click a box to name it, or click anywhere to leave a note",
             Self::Pencil => "Sketch freely. Some ideas don’t need to make a sound.",
             Self::Line => "Drag to draw a line · just a line, just an idea",
+            Self::Frame => {
+                "Drag around boxes to keep them together · C closes a frame into one box"
+            }
         }
     }
 }
@@ -425,6 +430,7 @@ impl Editor {
     fn commit_edit(&mut self) {
         if let Some(Element {
             drawing: Drawing::Rectangle { text, size, .. },
+            group: None,
             ..
         }) = self.inspector.and_then(|id| self.project.element_mut(id))
         {
@@ -626,9 +632,7 @@ impl Editor {
     }
     fn audio_drop_target(&self, point: Point) -> Option<Id> {
         let pos = self.screen(point);
-        self.project
-            .elements
-            .iter()
+        self.shown()
             .rev()
             .find(|e| {
                 self.bounds(e).is_some_and(|r| r.contains(pos))
@@ -766,7 +770,7 @@ impl Editor {
     }
     fn plus_hit(&self, point: Point) -> Option<Id> {
         let pos = self.screen(point);
-        self.project.elements.iter().rev().find_map(|e| {
+        self.shown().rev().find_map(|e| {
             e.frame()?;
             e.module()?;
             Rect::from_center_size(self.plus_position(e)?, Vec2::splat(20.0 * self.zoom))
@@ -979,6 +983,9 @@ impl Editor {
     }
 
     fn sync_graph(&mut self) {
+        if self.gesture.is_none() && self.edit_before.is_none() {
+            self.project.update_frames();
+        }
         self.project.update_lines();
         let mut graph = Graph::from_project(&self.project);
         for node in &mut graph.nodes {
@@ -1625,6 +1632,7 @@ impl Editor {
                             (Tool::Text, "5", "Text · T / 5"),
                             (Tool::Pencil, "6", "Free draw · P / 6"),
                             (Tool::Line, "7", "Line · L / 7"),
+                            (Tool::Frame, "8", "Frame · F / 8"),
                         ] {
                             let (r, response) = ui
                                 .allocate_exact_size(Vec2::new(button_width, 52.0), Sense::click());
@@ -1661,6 +1669,7 @@ impl Editor {
                                         Tool::Text => "Text",
                                         Tool::Pencil => "Draw",
                                         Tool::Line => "Line",
+                                        Tool::Frame => "Frame",
                                     }
                                 } else {
                                     shortcut
@@ -1812,20 +1821,20 @@ impl Editor {
                         }
                     }
                 }
+                for e in self.shown().filter(|e| e.group.is_some() && !e.is_collapsed()) {
+                    self.paint_element(&painter, e);
+                }
                 // Cables sit behind the modules and their readable parameter chips.
                 for e in self
-                    .project
-                    .elements
-                    .iter()
+                    .shown()
                     .filter(|e| matches!(e.drawing, Drawing::Arrow { .. }))
                 {
                     self.paint_element(&painter, e);
                 }
                 for e in self
-                    .project
-                    .elements
-                    .iter()
+                    .shown()
                     .filter(|e| !matches!(e.drawing, Drawing::Arrow { .. }))
+                    .filter(|e| e.group.is_none() || e.is_collapsed())
                 {
                     self.paint_element(&painter, e);
                 }
@@ -1957,6 +1966,15 @@ impl Editor {
                         }
                         ui.close_menu();
                     }
+                    if self.selection.iter().any(|id| self.project.element(*id).is_some_and(|e| e.group.is_some())) {
+                        if ui.button("Collapse / open frame").clicked() {
+                            self.toggle_frames();
+                            ui.close_menu();
+                        }
+                    } else if !self.selection.is_empty() && ui.button("Put in a frame").clicked() {
+                        self.frame_selection();
+                        ui.close_menu();
+                    }
                     if ui.button("Duplicate").clicked() {
                         self.copy(ctx, false);
                         self.paste(ctx, None);
@@ -1990,6 +2008,10 @@ impl Editor {
     fn paint_element(&self, p: &egui::Painter, e: &Element) {
         let selected = self.selection.contains(&e.id);
         let node = self.graph.nodes.iter().find(|n| n.id == e.id);
+        if e.group.is_some() {
+            self.paint_frame(p, e);
+            return;
+        }
         let ink = color(e.color);
         match &e.drawing {
             Drawing::Rectangle {
@@ -2461,6 +2483,12 @@ impl Editor {
                         }
                     }
                     Tool::Line => rough_line(p, a, b, Stroke::new(1.5, color(self.color)), 0),
+                    Tool::Frame => rough_rect(
+                        p,
+                        Rect::from_two_pos(a, b),
+                        Stroke::new(1.2, color(INK).gamma_multiply(0.6)),
+                        0,
+                    ),
                     _ => {}
                 }
             }
@@ -2484,83 +2512,90 @@ impl Editor {
         let Some(m) = e.module() else {
             return;
         };
+        let editing = self.parameter_menu == Some(e.id);
         for &param in m.kind.parameters() {
-            let visible = self.chip_rect(e.id, param).is_some();
-            let editing = self.parameter_menu == Some(e.id);
-            let Some(r) = self
+            if let Some(r) = self
                 .chip_rect(e.id, param)
                 .or_else(|| editing.then(|| self.ghost_rect(e.id, param)).flatten())
-            else {
-                continue;
-            };
-            let connected =
-                self.graph.edges.iter().any(|wire| {
-                    self.graph.nodes[wire.to].id == e.id && wire.parameter == Some(param)
-                });
-            let hovered = self
-                .context
-                .pointer_hover_pos()
-                .is_some_and(|pos| r.expand(3.0).contains(pos));
-            p.rect_filled(
-                r,
-                3.0,
-                if !visible {
-                    Color32::from_rgba_unmultiplied(25, 48, 65, 90)
-                } else if hovered {
-                    Color32::from_rgb(24, 43, 55)
-                } else {
-                    Color32::from_rgb(23, 35, 46)
-                },
-            );
-            let fraction = if visible {
-                parameter_fraction(m.kind, param, param.value(&m))
-            } else {
-                0.0
-            };
-            let fill = Rect::from_min_max(
-                r.min,
-                Pos2::new(r.left() + r.width() * fraction, r.bottom()),
-            );
-            p.rect_filled(
-                fill,
-                3.0,
-                Color32::from_rgba_unmultiplied(72, 157, 211, if hovered { 55 } else { 30 }),
-            );
-            rough_rect(
-                p,
-                r,
-                Stroke::new(
-                    if hovered { 1.6 } else { 0.9 },
-                    color(PARAMETER).gamma_multiply(if visible { 1.0 } else { 0.4 }),
-                ),
-                param as u64,
-            );
-            let value = param.format_value(&m);
-            let label = if m.kind == Kind::Clock && param == Param::Frequency {
-                "Tempo"
-            } else {
-                param.label()
-            };
-            p.text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                if !visible {
-                    format!("+ {}", label)
-                } else if editing {
-                    format!("✓ {} {}", label, value)
-                } else {
-                    format!("{} {}", label, value)
-                },
-                FontId::proportional(12.0 * self.zoom),
-                Color32::from_rgb(134, 196, 229).gamma_multiply(if visible || hovered {
-                    1.0
-                } else {
-                    0.5
-                }),
-            );
-            if connected {
-                p.circle_filled(r.left_center(), 3.0 * self.zoom.sqrt(), color(CONTROL));
+            {
+                self.paint_chip(p, e, param, r);
             }
+        }
+    }
+    fn paint_chip(&self, p: &egui::Painter, e: &Element, param: Param, r: Rect) {
+        let Some(m) = e.module() else {
+            return;
+        };
+        let visible = self.chip_rect(e.id, param).is_some();
+        let editing = self.parameter_menu == Some(e.id);
+        let connected = self
+            .graph
+            .edges
+            .iter()
+            .any(|wire| self.graph.nodes[wire.to].id == e.id && wire.parameter == Some(param));
+        let hovered = self
+            .context
+            .pointer_hover_pos()
+            .is_some_and(|pos| r.expand(3.0).contains(pos));
+        p.rect_filled(
+            r,
+            3.0,
+            if !visible {
+                Color32::from_rgba_unmultiplied(25, 48, 65, 90)
+            } else if hovered {
+                Color32::from_rgb(24, 43, 55)
+            } else {
+                Color32::from_rgb(23, 35, 46)
+            },
+        );
+        let fraction = if visible {
+            parameter_fraction(m.kind, param, param.value(&m))
+        } else {
+            0.0
+        };
+        let fill = Rect::from_min_max(
+            r.min,
+            Pos2::new(r.left() + r.width() * fraction, r.bottom()),
+        );
+        p.rect_filled(
+            fill,
+            3.0,
+            Color32::from_rgba_unmultiplied(72, 157, 211, if hovered { 55 } else { 30 }),
+        );
+        rough_rect(
+            p,
+            r,
+            Stroke::new(
+                if hovered { 1.6 } else { 0.9 },
+                color(PARAMETER).gamma_multiply(if visible { 1.0 } else { 0.4 }),
+            ),
+            param as u64,
+        );
+        let value = param.format_value(&m);
+        let label = if m.kind == Kind::Clock && param == Param::Frequency {
+            "Tempo"
+        } else {
+            param.label()
+        };
+        p.text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            if !visible {
+                format!("+ {}", label)
+            } else if editing {
+                format!("✓ {} {}", label, value)
+            } else {
+                format!("{} {}", label, value)
+            },
+            FontId::proportional(12.0 * self.zoom),
+            Color32::from_rgb(134, 196, 229).gamma_multiply(if visible || hovered {
+                1.0
+            } else {
+                0.5
+            }),
+        );
+        if connected {
+            p.circle_filled(r.left_center(), 3.0 * self.zoom.sqrt(), color(CONTROL));
         }
     }
     fn annotation_bounds(&self, e: &Element) -> Option<Rect> {
@@ -2588,7 +2623,20 @@ impl Editor {
         })
     }
     fn target_at(&self, point: Point) -> Endpoint {
-        let hit = self.parameter_hit(point);
+        let port = || {
+            let port = self.port_at(point, false)?;
+            Some((
+                port.id,
+                match port.side {
+                    squigs::frames::Side::Parameter(param) => Some(param),
+                    _ => None,
+                },
+            ))
+        };
+        let hit = self
+            .parameter_hit(point)
+            .map(|(id, param)| (id, Some(param)))
+            .or_else(port);
         Endpoint {
             output: squigs::parser::Output::Main,
             position: point,
@@ -2596,10 +2644,13 @@ impl Editor {
                 .map(|p| p.0)
                 .or_else(|| self.rect_hit(point))
                 .or_else(|| self.line_hit(point)),
-            parameter: hit.map(|p| p.1),
+            parameter: hit.and_then(|p| p.1),
         }
     }
     fn source_at(&self, point: Point) -> Option<Id> {
+        if let Some(port) = self.port_at(point, true) {
+            return Some(port.id);
+        }
         self.rect_hit(point).or_else(|| {
             self.hit(point)
                 .filter(|id| {
@@ -2613,9 +2664,7 @@ impl Editor {
     /// The topmost drawn line near a point, whether it sounds or not.
     fn line_hit(&self, point: Point) -> Option<Id> {
         let pos = self.screen(point);
-        self.project
-            .elements
-            .iter()
+        self.shown()
             .rev()
             .find(|e| match &e.drawing {
                 Drawing::Line { from, to } => {
@@ -2731,12 +2780,10 @@ impl Editor {
     }
 
     fn rect_hit(&self, point: Point) -> Option<Id> {
-        self.project
-            .elements
-            .iter()
+        self.shown()
             .rev()
             .find(|e| match &e.drawing {
-                Drawing::Rectangle { position, size, .. } => {
+                Drawing::Rectangle { position, size, .. } if e.group.is_none() => {
                     point[0] >= position[0] - 8.0 / self.zoom
                         && point[0] <= position[0] + size[0] + 8.0 / self.zoom
                         && point[1] >= position[1] - 8.0 / self.zoom
@@ -2748,9 +2795,7 @@ impl Editor {
     }
     fn hit(&self, point: Point) -> Option<Id> {
         let pos = self.screen(point);
-        self.project
-            .elements
-            .iter()
+        self.shown()
             .rev()
             .find(|e| match &e.drawing {
                 Drawing::Arrow { from, to } => {
@@ -2769,6 +2814,7 @@ impl Editor {
                         .any(|ps| distance(pos, self.screen(ps[0]), self.screen(ps[1])) < 9.0)
                         || self.annotation_bounds(e).is_some_and(|r| r.contains(pos))
                 }
+                Drawing::Rectangle { .. } if e.group.is_some() => self.frame_hit(e, pos),
                 _ => {
                     self.bounds(e).is_some_and(|r| r.expand(4.0).contains(pos))
                         || self.annotation_bounds(e).is_some_and(|r| r.contains(pos))
@@ -3218,8 +3264,9 @@ impl Editor {
             Some(Gesture::Pan { start, pan }) => self.pan = *pan + (pos - *start),
             Some(Gesture::Move { start, before }) => {
                 let delta = [point[0] - start[0], point[1] - start[1]];
+                let moving = before.with_contents(&self.selection);
                 for e in &mut self.project.elements {
-                    if self.selection.contains(&e.id) {
+                    if moving.contains(&e.id) {
                         if let Some(original) = before.element(e.id) {
                             *e = original.clone();
                             e.translate(delta);
@@ -3301,7 +3348,10 @@ impl Editor {
                 | Gesture::Pattern { before, .. }
                 | Gesture::Resize { before, .. }
                 | Gesture::Bend { before, .. },
-            ) => self.history.record(before, &self.project),
+            ) => {
+                self.project.update_frames();
+                self.history.record(before, &self.project);
+            }
             Some(Gesture::Marquee {
                 start,
                 current,
@@ -3312,9 +3362,7 @@ impl Editor {
                 }
                 let rect = Rect::from_two_pos(self.screen(start), self.screen(current));
                 let ids: Vec<_> = self
-                    .project
-                    .elements
-                    .iter()
+                    .shown()
                     .filter(|e| self.bounds(e).is_some_and(|r| rect.contains_rect(r)))
                     .map(|e| e.id)
                     .collect();
@@ -3329,6 +3377,20 @@ impl Editor {
                 if (start[0] - current[0]).hypot(start[1] - current[1]) < 3.0
                     && self.tool != Tool::Pencil
                 {
+                    return;
+                }
+                if self.tool == Tool::Frame {
+                    let before = self.project.clone();
+                    let position = [start[0].min(current[0]), start[1].min(current[1])];
+                    let size = [
+                        (start[0] - current[0]).abs().max(100.0),
+                        (start[1] - current[1]).abs().max(80.0),
+                    ];
+                    let id = self.project.add_frame(position, size, "FRAME");
+                    self.history.record(before, &self.project);
+                    self.selection = [id].into();
+                    self.tool = Tool::Select;
+                    self.edit_label(id);
                     return;
                 }
                 let drawing = match self.tool {
@@ -3412,7 +3474,7 @@ impl Editor {
         self.zoom = 1.0;
         self.pan = Vec2::ZERO;
         let mut bounds = Rect::NOTHING;
-        for e in &self.project.elements {
+        for e in self.shown() {
             if let Some(r) = self.bounds(e) {
                 bounds = bounds.union(r);
                 if let Some(notes) = self.annotation_bounds(e) {
@@ -3434,6 +3496,7 @@ impl Editor {
     fn delete(&mut self) {
         self.close_inspector();
         let before = self.project.clone();
+        self.selection = self.project.with_contents(&self.selection);
         self.project.elements.retain(|e| {
             !self.selection.contains(&e.id)
                 && match &e.drawing {
@@ -3461,16 +3524,17 @@ impl Editor {
     }
     fn copy(&mut self, ctx: &egui::Context, cut: bool) {
         let mut clip = Project::empty();
+        let copied = self.project.with_contents(&self.selection);
         clip.elements = self
             .project
             .elements
             .iter()
             .filter(|e| {
-                self.selection.contains(&e.id)
+                copied.contains(&e.id)
                     || match &e.drawing {
                         Drawing::Arrow { from, to } => {
-                            from.attached.is_some_and(|id| self.selection.contains(&id))
-                                && to.attached.is_some_and(|id| self.selection.contains(&id))
+                            from.attached.is_some_and(|id| copied.contains(&id))
+                                && to.attached.is_some_and(|id| copied.contains(&id))
                         }
                         _ => false,
                     }
@@ -3484,11 +3548,11 @@ impl Editor {
         for e in &mut clip.elements {
             if let Drawing::Arrow { from, to } = &mut e.drawing {
                 let (a, b) = self.project.arrow_points(from, to);
-                if !from.attached.is_some_and(|id| self.selection.contains(&id)) {
+                if !from.attached.is_some_and(|id| copied.contains(&id)) {
                     from.attached = None;
                     from.position = a;
                 }
-                if !to.attached.is_some_and(|id| self.selection.contains(&id)) {
+                if !to.attached.is_some_and(|id| copied.contains(&id)) {
                     to.attached = None;
                     to.position = b;
                 }
@@ -3652,6 +3716,14 @@ impl Editor {
                 self.edit_label(id);
             }
         }
+        if ctx.input_mut(|i| i.consume_key(command, Key::G)) {
+            self.frame_selection();
+        }
+        if self.selected_keyboard().is_none()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::C))
+        {
+            self.toggle_frames();
+        }
         if self.selected_keyboard().is_none()
             && !ctx.input(|i| i.modifiers.command || i.modifiers.ctrl || i.modifiers.alt)
         {
@@ -3670,6 +3742,8 @@ impl Editor {
                 (Key::Num6, Tool::Pencil),
                 (Key::L, Tool::Line),
                 (Key::Num7, Tool::Line),
+                (Key::F, Tool::Frame),
+                (Key::Num8, Tool::Frame),
             ] {
                 if ctx.input(|i| i.key_pressed(key)) {
                     self.close_inspector();
@@ -3725,7 +3799,7 @@ impl Editor {
         ]
     }
     fn visual_hit(&self, pos: Pos2) -> Option<(Id, Param)> {
-        self.project.elements.iter().rev().find_map(|e| {
+        self.shown().rev().find_map(|e| {
             let m = e.module()?;
             if let Some(dot) = self.fader_dot(e) {
                 return (dot.distance(pos) < 13.0).then_some((e.id, Param::Value));
@@ -3932,7 +4006,7 @@ impl Editor {
         .shrink(2.0)
     }
     fn step_hit(&self, pos: Pos2) -> Option<(Id, usize)> {
-        self.project.elements.iter().rev().find_map(|e| {
+        self.shown().rev().find_map(|e| {
             let Drawing::Rectangle { text, .. } = &e.drawing else {
                 return None;
             };
@@ -4509,6 +4583,7 @@ impl Editor {
             .default_pos(Pos2::new(ctx.screen_rect().right() - 330.0, 155.0))
             .show(ctx, |ui| {
                 let Some(e) = self.project.element_mut(id) else { return; };
+                let framed = e.group.is_some();
                 let rectangle = matches!(e.drawing, Drawing::Rectangle { .. });
                 let line = e.is_line();
                 let line_role = e.role();
@@ -4567,11 +4642,11 @@ impl Editor {
                     if line {
                         ui.label(egui::RichText::new(format!("This line is a {}.", line_role.label())).color(color(MINT)));
                     } else if self.parameter_focus.is_none() {
-                        ui.label(egui::RichText::new("THE WORDS ARE THE MODULE").size(10.0).color(MUTED));
+                        ui.label(egui::RichText::new(if framed { "THE NAME OF THE FRAME" } else { "THE WORDS ARE THE MODULE" }).size(10.0).color(MUTED));
                         let response = ui.add(egui::TextEdit::multiline(text).return_key(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::Enter)).font(FontId::proportional(17.0)).desired_rows(4).desired_width(276.0).hint_text("OSC\n220 Hz\nSINE").char_limit(10000));
                         if self.focus_text { response.request_focus(); self.focus_text = false; }
                     }
-                    if let Some(m) = if rectangle { parser::parse(text) } else { line_module } {
+                    if let Some(m) = if framed { None } else if rectangle { parser::parse(text) } else { line_module } {
                         ui.label(egui::RichText::new(m.kind.name()).color(color(MINT)));
                         if let Some(monitor)=&monitor {
                             ui.horizontal_wrapped(|ui|{for &port in m.outputs(){if ui.selectable_label(monitor.output.load(Ordering::Relaxed)==port as usize,m.kind.output_label(port)).clicked(){monitor.output.store(port as usize,Ordering::Relaxed);}}});
@@ -5101,7 +5176,7 @@ impl Editor {
                         _ => {
                             ui.label(egui::RichText::new("Keyboard").size(17.0).color(ACCENT));
                             egui::Grid::new("shortcuts").striped(true).spacing([25.0, 8.0]).show(ui, |ui| {
-                                for (action, key) in [("Select / pan", "V / H (1 / 2)"), ("Rectangle / arrow / text", "R / A / T (3 / 4 / 5)"), ("Pencil / line", "P / L (6 / 7)"), ("Play / stop", "Space (Shift+Space: text space)"), ("Pan", "H, middle drag, scroll"), ("Zoom / fit", "Cmd/Ctrl-scroll, pinch / Shift+1"), ("Select several", "Shift-click or drag empty canvas"), ("Copy / paste / cut", "Cmd/Ctrl C / V / X"), ("Duplicate", "Cmd/Ctrl D"), ("Undo / redo", "Cmd/Ctrl Z / Shift+Cmd/Ctrl Z"), ("Save / open", "Cmd/Ctrl S / O"), ("Save as / new", "Shift+Cmd/Ctrl S / Cmd/Ctrl N"), ("Edit / finish", "Double-click / Enter (Shift+Enter: new line)"), ("Delete / cancel", "Delete / Escape"), ("Envelope gate", "Hold G or latch in ADSR panel"), ("Cheatsheet", "F1")] { ui.label(action); ui.label(key); ui.end_row(); }
+                                for (action, key) in [("Select / pan", "V / H (1 / 2)"), ("Rectangle / arrow / text", "R / A / T (3 / 4 / 5)"), ("Pencil / line", "P / L (6 / 7)"), ("Frame / frame the selection", "F (8) / Cmd/Ctrl G"), ("Collapse or open a frame", "C"), ("Play / stop", "Space (Shift+Space: text space)"), ("Pan", "H, middle drag, scroll"), ("Zoom / fit", "Cmd/Ctrl-scroll, pinch / Shift+1"), ("Select several", "Shift-click or drag empty canvas"), ("Copy / paste / cut", "Cmd/Ctrl C / V / X"), ("Duplicate", "Cmd/Ctrl D"), ("Undo / redo", "Cmd/Ctrl Z / Shift+Cmd/Ctrl Z"), ("Save / open", "Cmd/Ctrl S / O"), ("Save as / new", "Shift+Cmd/Ctrl S / Cmd/Ctrl N"), ("Edit / finish", "Double-click / Enter (Shift+Enter: new line)"), ("Delete / cancel", "Delete / Escape"), ("Envelope gate", "Hold G or latch in ADSR panel"), ("Cheatsheet", "F1")] { ui.label(action); ui.label(key); ui.end_row(); }
                             });
                             ui.add_space(15.0);
                             ui.label(egui::RichText::new("Where an arrow goes").size(17.0).color(ACCENT));
@@ -5753,6 +5828,14 @@ fn tool_icon(p: &egui::Painter, c: Pos2, tool: Tool, ink: Color32) {
                 FontId::proportional(23.0),
                 ink,
             );
+        }
+        Tool::Frame => {
+            let r = Rect::from_center_size(c, Vec2::new(19.0, 17.0));
+            for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let corner = r.center() + r.size() * 0.5 * Vec2::new(x, y);
+                p.line_segment([corner, corner - Vec2::new(5.0 * x, 0.0)], s);
+                p.line_segment([corner, corner - Vec2::new(0.0, 5.0 * y)], s);
+            }
         }
         Tool::Line => {
             p.line_segment([c + Vec2::new(-8.0, 8.0), c + Vec2::new(8.0, -8.0)], s);

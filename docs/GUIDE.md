@@ -89,6 +89,13 @@ A drawn line is decoration until a cable joins it to a module (**A**, then drag 
 - **Freehand line:** its cables decide. Only outputs: a **waveform**. A cable into its Trigger: a **motion**. Sound going in: a **filter**. A cable dropped on the line itself goes to Frequency if it carries a pitch, to Trigger if it carries a gate or trigger, and otherwise counts as sound. The inspector (double-click the line) can override the choice, also with a distortion, a spectrum or a set of partials.
   - **Set of partials:** the height sets the levels of 64 partials of Frequency, the first at the left end, the lowest point silent.
 
+## Frames
+
+- Draw one with **F**, or select boxes and press **Cmd/Ctrl+G**. Whatever lies completely inside belongs to it. Take it by its name or its edge: it moves, copies and deletes with its contents. Its inside still belongs to the boxes.
+- **C** closes the selected frame into one box and opens it again; so does its right-click menu. Cables that cross it become ports. A port stays when its cable goes; parameter ports are dragged like any blue box.
+- A cable dropped on a closed frame goes to the nearest input port. To add a port, open the frame and lay a cable across its edge.
+- Frames change how a sketch looks, never how it sounds. Frames can hold frames.
+
 ## Patching
 
 Every module output is the same kind of signal. There are no audio-versus-control routing restrictions. You can listen to an LFO, use an oscillator to modulate a parameter, or split one source between both roles. LFO and OSC share the same frequency range, including negative frequencies.
@@ -302,7 +309,7 @@ New connections to generator bodies receive an explicit parameter target. Image 
 
 TTS uses the installed macOS Fred voice for intelligible text speech, prepared on a worker thread. Frequency 120 is the original pitch; Speed 1 is the original pace. A small granular reader permits independent pitch/rate experiments. Numeric sources instead control a five-vowel formant primitive: 0 AH, 1 EH, 2 EE, 3 OH, 4 OO. Formant shift, Voicing and Breathiness apply only in numeric vowel mode. No cloud service is used. The speech primitive is opaque, not an editable composite. Text speech is macOS-only, limited to 2,000 characters and 32 cached utterances per session; numeric vowel synthesis is portable.
 
-Video/MIDI decoding, spectral analysis, arbitrary structured-data transformations, consonant/phoneme sequencing, and reusable nested composites remain future work. Universal conversions currently operate on explicit scalar views and complete text-to-speech routes; this is not yet a general event/video graph.
+Video/MIDI decoding, spectral analysis, arbitrary structured-data transformations, consonant/phoneme sequencing, and macro mappings for frames remain future work. Universal conversions currently operate on explicit scalar views and complete text-to-speech routes; this is not yet a general event/video graph.
 
 **One-shots:** connect `CLOCK → audio-file body`, or patch any rising gate into its **Trigger** control. The automatic clock interpretation enables one-shot playback and waits for each trigger. Reset restarts a clip; negative Speed reverses it. Waveform previews are cached during import.
 

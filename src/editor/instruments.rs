@@ -72,7 +72,7 @@ impl Editor {
         }))
     }
     pub(super) fn transpose_hit(&self, pos: Pos2) -> Option<(Id, f32)> {
-        self.project.elements.iter().rev().find_map(|e| {
+        self.shown().rev().find_map(|e| {
             self.transpose_buttons(e.id)?
                 .into_iter()
                 .find(|(r, _, _)| r.contains(pos))
@@ -133,7 +133,7 @@ impl Editor {
         keys
     }
     pub(super) fn instrument_hit(&self, pos: Pos2) -> Option<(Id, Kind)> {
-        self.project.elements.iter().rev().find_map(|e| {
+        self.shown().rev().find_map(|e| {
             self.instrument_rect(e.id)
                 .filter(|r| r.contains(pos))
                 .and_then(|_| e.module().map(|m| (e.id, m.kind)))

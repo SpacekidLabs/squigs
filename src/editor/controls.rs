@@ -168,7 +168,7 @@ impl Editor {
         }
     }
     pub(super) fn click_step_rows(&mut self, pos: Pos2) -> bool {
-        let hit = self.project.elements.iter().rev().find_map(|e| {
+        let hit = self.shown().rev().find_map(|e| {
             let m = e.module()?;
             if m.kind != Kind::Steps {
                 return None;

@@ -7,7 +7,7 @@ The supplied project vision is the product direction. This increment adds the re
 | Sketch canvas | Implemented: boxes, text, arrows, freehand and decorative lines; pan, zoom, selection, resizing and ink colors. |
 | Live synthesis | Implemented: 43 primitive DSP modules, sample-rate modulation, signed routing, explicit parameter mappings, causal feedback, nonfinite recovery and speaker protection. |
 | Editing and documents | Implemented: undo/redo, copy/paste, duplication with internal routes, version 2 save/load and unsaved-change confirmation. |
-| Universal boxes | Partial: compact labels and inspectors exist. There are no composite internals, nested patches or reusable custom modules. |
+| Universal boxes | Partial: compact labels and inspectors exist. Frames group boxes, nest, and close into one box with ports. There are no reusable custom modules or macro mappings. |
 | Minimal parameters | Missing: all supported parameters are currently shown. Selective exposure, movable parameter boxes, and a blue + need a stable presentation model independent of DSP values and cable endpoints. |
 | Drawing activation | Partial: unrecognized shapes/text remain decorative, but a recognized box label creates a module immediately. Deliberate activation and connected circle/line/rectangle controls are not implemented. |
 | Flexible routing | Implemented for scalar audio/control signals and named outputs. Keyboard instruments, pitch/gate/velocity bundles and bundle expansion are missing. |

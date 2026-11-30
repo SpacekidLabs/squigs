@@ -10,8 +10,10 @@ const BLOCK: usize = RATE / 4;
 
 fn sketches() -> Vec<(String, Project)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut all: Vec<_> = std::fs::read_dir(root.join("examples"))
-        .unwrap()
+    // `saved` holds files written by older versions.
+    let mut all: Vec<_> = ["examples", "tests/saved"]
+        .iter()
+        .flat_map(|dir| std::fs::read_dir(root.join(dir)).unwrap())
         .map(|entry| entry.unwrap().path())
         .filter(|path| project::is_sketch(path))
         .map(|path| {

@@ -24,3 +24,4 @@
 - **WAVETABLE** morphs through drawn lines or the waves in an audio file.
 - **Drawn partials:** choose "set of partials" for a freehand line and its height sets 64 partials, from left to right.
 - **Physical models:** STRUCK, PLUCKED, BOWED and BLOWN, and a board with all four.
+- **Frames:** draw one around boxes (F, or Cmd/Ctrl+G) to handle them as one; C closes it into a box with ports.

@@ -6,6 +6,7 @@ pub mod drawn;
 pub mod drums;
 pub mod fft;
 pub mod filters;
+pub mod frames;
 pub mod graph;
 pub mod limiter;
 pub mod lines;

@@ -69,6 +69,15 @@ pub fn decode(source: &str) -> Result<Project, String> {
         if e.asset.is_some() && !matches!(e.drawing, Drawing::Rectangle { .. }) {
             return Err("Assets must belong to boxes".into());
         }
+        if e.group.as_ref().is_some_and(|g| {
+            !matches!(e.drawing, Drawing::Rectangle { .. })
+                || g.members.len() > 10000
+                || g.ports.len() > 1000
+                || g.open_size
+                    .is_some_and(|p| !valid_point(&p) || p.iter().any(|v| *v < 1.0))
+        }) {
+            return Err("Invalid frame".into());
+        }
         if e.line.as_ref().is_some_and(|l| l.text.len() > 10000) {
             return Err("Line settings exceed 10,000 bytes".into());
         }

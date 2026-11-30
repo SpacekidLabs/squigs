@@ -67,7 +67,7 @@ impl Editor {
     }
 
     pub(super) fn resonator_hit(&self, pos: Pos2) -> Option<(Id, usize)> {
-        self.project.elements.iter().rev().find_map(|e| {
+        self.shown().rev().find_map(|e| {
             let r = self.resonator_rect(e.id)?;
             if !r.expand(8.0 * self.zoom).contains(pos) {
                 return None;

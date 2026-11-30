@@ -56,3 +56,26 @@ fn a_legacy_exaclibre_example_renders_too() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(peak > 0.001, "silent");
 }
+
+/// `tests/saved` holds files written by older versions. Opening one changes nothing in
+/// it, so it isn't marked as edited and an older version can still open what is saved.
+#[test]
+fn files_of_older_versions_open_unchanged() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/saved");
+    let mut count = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let mut project = project::load(&path).unwrap();
+        project.update_frames();
+        project.update_lines();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            serde_json::to_string_pretty(&project).unwrap() == saved,
+            "{} has changed",
+            path.display()
+        );
+        assert!(Graph::from_project(&project).warnings.is_empty());
+        count += 1;
+    }
+    assert!(count > 0);
+}
