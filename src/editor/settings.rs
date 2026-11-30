@@ -18,6 +18,7 @@ pub(super) struct Settings {
     pub volume: f32,
     /// None follows the system default.
     pub output_device: Option<String>,
+    pub show_signals: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -25,6 +26,7 @@ impl Default for Settings {
             recent: vec![],
             volume: 1.0,
             output_device: None,
+            show_signals: true,
         }
     }
 }

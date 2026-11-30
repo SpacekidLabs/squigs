@@ -15,3 +15,4 @@
 - **Drawn waveforms** play in tune and band-limited.
 - **Drawn motions** play a line once per trigger or looped, 5 ms to 30 s long.
 - **Drawn responses:** a line as a filter (no delay), a distortion curve (3.7 samples) or a spectrum (1024 samples delay).
+- **Cables show the signal** passing through them; can be turned off in Settings.

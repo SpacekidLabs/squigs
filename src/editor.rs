@@ -5,6 +5,7 @@ mod library;
 mod meter;
 mod resonator;
 mod settings;
+mod signals;
 use crate::open_files;
 use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
@@ -234,6 +235,7 @@ pub struct Editor {
     /// The file recovered work came from; only a suggestion for where to save it.
     recovered_from: Option<PathBuf>,
     settings: settings::Settings,
+    signals: signals::Signals,
     /// Only set in the real app; tests never touch the user's settings.
     settings_path: Option<PathBuf>,
 }
@@ -387,6 +389,7 @@ impl Editor {
             recovered: vec![],
             recovered_from: None,
             settings: Default::default(),
+            signals: Default::default(),
             settings_path: None,
         }
     }
@@ -1387,6 +1390,10 @@ impl Editor {
     fn settings_ui(&mut self, ui: &mut egui::Ui) {
         ui.label(egui::RichText::new("CANVAS").size(10.0).color(MUTED));
         ui.checkbox(&mut self.grid, "Dotted canvas");
+        let mut show = self.settings.show_signals;
+        if ui.checkbox(&mut show, "Cables show signals").changed() {
+            self.change_settings(|s| s.show_signals = show);
+        }
         if ui.button("Fit drawing                 ⇧1").clicked() {
             self.fit();
         }
@@ -2201,6 +2208,9 @@ impl Editor {
                     ink
                 };
                 let points = self.wire_points(e);
+                if edge.is_some() {
+                    self.paint_signal(p, from.attached.map(|id| (id, from.output)), &points);
+                }
                 paint_wire(
                     p,
                     &points,
@@ -5088,6 +5098,7 @@ impl eframe::App for Editor {
             self.request(PendingAction::Close);
         }
         self.poll_media(ctx);
+        self.poll_signals(ctx);
         self.library.poll(ctx);
         if self.sidebar_hidden || self.sidebar != Some(SidebarTab::Library) {
             self.library.stop_audio();

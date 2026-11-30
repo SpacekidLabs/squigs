@@ -69,6 +69,7 @@ Type `CURVE`, then drag inside its graph to draw a looping control curve with 25
 - **Volume and output:** Settings has a master volume (what you hear; recordings keep full level) and a choice of output device. Both are remembered. If the chosen device is unplugged, Squigs stops and moves to the system default; **Reconnect audio device** returns to it.
 - **CPU meter:** while playing, the title bar shows the share of the available time the sound takes, and a red **Dropout** for a few seconds when a buffer came too late. Settings lists the five costliest boxes; click one to select and center it.
 - **Recipes:** every recipe in **Library → Examples** has an **Insert patch** button. Click it, or drag it onto the canvas, to add the wired patch in free space. Undo removes it.
+- **Signals on cables:** while playing, cables glow with the level passing through them and a dot runs along on triggers and sudden rises. Settings → **Cables show signals** turns it off.
 - **Reopening:** closing the app records the current project in `~/.squigs/last-session.json`. The next launch opens that saved project, with a snapshot fallback if its file has moved. An explicit `--open` path, or a sketch opened from Finder, overrides the remembered project. The normal save/discard prompt still applies.
 
 ## Drawn lines as modules

@@ -58,6 +58,7 @@ fn live_feedback_playback_and_restart_neither_allocate_nor_free() {
     let graph = squigs::graph::Graph::from_project(&project);
     let mut engine = squigs::audio::Engine::new(&graph, 44100.0);
     engine.metering = true;
+    engine.watching = true;
     ALLOCS.with(|n| n.set(0));
     FREES.with(|n| n.set(0));
     TRACK.with(|v| v.set(true));

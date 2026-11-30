@@ -28,6 +28,8 @@ pub struct Monitor {
     pub parameters: [AtomicU32; crate::parser::PARAMS],
     /// Average processing time of this box in nanoseconds per sample.
     cost: AtomicU32,
+    /// Highest level of each output since it was last taken.
+    peaks: [AtomicU32; OUTPUTS],
 }
 impl Default for Monitor {
     fn default() -> Self {
@@ -41,10 +43,15 @@ impl Default for Monitor {
             values: std::array::from_fn(|_| AtomicU32::new(0)),
             parameters: std::array::from_fn(|_| AtomicU32::new(0)),
             cost: AtomicU32::new(0),
+            peaks: std::array::from_fn(|_| AtomicU32::new(0)),
         }
     }
 }
 impl Monitor {
+    /// The highest absolute value since the last call, while the engine is watched.
+    pub fn take_peak(&self, port: Output) -> f32 {
+        f32::from_bits(self.peaks[port as usize].swap(0, Ordering::Relaxed))
+    }
     pub fn cost(&self) -> f32 {
         f32::from_bits(self.cost.load(Ordering::Relaxed))
     }
@@ -85,6 +92,7 @@ pub struct Shared {
     load: AtomicU32,
     /// Buffers that took longer than they last.
     dropouts: AtomicUsize,
+    watch: AtomicBool,
     pub scope: [AtomicU32; 96],
 }
 impl Default for Shared {
@@ -100,6 +108,7 @@ impl Default for Shared {
             volume: AtomicU32::new(1.0f32.to_bits()),
             load: AtomicU32::new(0),
             dropouts: AtomicUsize::new(0),
+            watch: AtomicBool::new(false),
             scope: std::array::from_fn(|_| AtomicU32::new(0)),
         }
     }
@@ -237,6 +246,10 @@ impl Audio {
     pub fn dropouts(&self) -> usize {
         self.shared.dropouts.load(Ordering::Relaxed)
     }
+    /// Whether cables show their signals.
+    pub fn watch(&self, watch: bool) {
+        self.shared.watch.store(watch, Ordering::Relaxed);
+    }
     pub fn set_volume(&self, gain: f32) {
         self.shared.volume.store(gain.to_bits(), Ordering::Relaxed);
     }
@@ -325,6 +338,7 @@ where
             }
             let (playing, restart) = shared.take_transport();
             engine.transport_running = playing;
+            engine.watching = shared.watch.load(Ordering::Relaxed);
             if restart {
                 engine.restart();
             }
@@ -461,6 +475,8 @@ struct Voice {
     monitor: Arc<Monitor>,
     monitor_tick: usize,
     table: Table,
+    /// Outputs with a cable, and their peaks since they were last published.
+    peaks: Vec<(usize, f32)>,
 }
 pub struct Engine {
     frames: Vec<Option<Box<crate::live_media::Frame>>>,
@@ -476,6 +492,8 @@ pub struct Engine {
     /// Measure the time each box takes, once every METER_EVERY samples.
     pub metering: bool,
     meter_tick: usize,
+    /// Collect the peaks of outputs that have a cable.
+    pub watching: bool,
     rate: f32,
     smoothing: f32,
     gain: f32,
@@ -505,6 +523,17 @@ impl Engine {
                 }),
                 monitor_tick: 0,
                 table: Table::prepare(&n.module, rate),
+                peaks: {
+                    let mut used: Vec<_> = graph
+                        .edges
+                        .iter()
+                        .filter(|e| e.from == i)
+                        .map(|e| (e.output as usize, 0.0))
+                        .collect();
+                    used.sort_by_key(|(port, _)| *port);
+                    used.dedup_by_key(|(port, _)| *port);
+                    used
+                },
                 target: n.module.clone(),
                 state: State::new(&n.module, rate, n.id),
                 inputs: graph
@@ -552,6 +581,7 @@ impl Engine {
             transport_running: true,
             metering: false,
             meter_tick: 0,
+            watching: false,
             rate,
             smoothing: 1.0 - (-1.0 / (rate * 0.015)).exp(),
             gain: 0.0,
@@ -591,6 +621,7 @@ impl Engine {
             }
         }
         self.metering = old.metering;
+        self.watching = old.watching;
         self.gain = old.gain;
         self.last = old.last;
         self.dc_input = old.dc_input;
@@ -1380,6 +1411,16 @@ impl Engine {
             ports[0] = self.values[i];
             self.auxiliary[i] = ports.map(finite);
             v.monitor_tick = v.monitor_tick.wrapping_add(1);
+            if self.watching {
+                for (port, peak) in &mut v.peaks {
+                    *peak = peak.max(self.auxiliary[i][*port].abs());
+                    if v.monitor_tick.is_multiple_of(64) {
+                        // Bits of positive floats sort like the floats.
+                        v.monitor.peaks[*port].fetch_max(peak.to_bits(), Ordering::Relaxed);
+                        *peak = 0.0;
+                    }
+                }
+            }
             if v.monitor_tick.is_multiple_of(64) {
                 for (dest, value) in v.monitor.values.iter().zip(self.auxiliary[i]) {
                     dest.store(value.to_bits(), Ordering::Relaxed);
@@ -1590,6 +1631,38 @@ mod tests {
         assert_eq!(cost(&plain, 1), 0.0);
         let (gain, modal) = (cost(&metered, 2), cost(&metered, 1));
         assert!(modal > gain, "modal {modal} ns, gain {gain} ns");
+    }
+
+    #[test]
+    fn watched_outputs_report_even_single_sample_triggers_and_silence() {
+        let graph = universal_patch(
+            &["CLOCK\n5 Hz", "GAIN\nGAIN 0", "GAIN", "OUT"],
+            &[
+                (0, 1, None, 1.0, 0.0, crate::model::Mapping::Linear),
+                (1, 2, None, 1.0, 0.0, crate::model::Mapping::Linear),
+                (2, 3, None, 1.0, 0.0, crate::model::Mapping::Linear),
+            ],
+        );
+        let mut graph = graph;
+        graph.edges[0].output = Output::Trigger;
+        let mut engine = Engine::new(&graph, 48_000.0);
+        let mut plain = Engine::new(&graph, 48_000.0);
+        for _ in 0..4800 {
+            engine.sample_stereo(true, false);
+        }
+        assert_eq!(engine.voices[0].monitor.take_peak(Output::Trigger), 0.0);
+        engine.watching = true;
+        engine.restart();
+        // One sample in the whole second.
+        for _ in 0..4800 {
+            assert_eq!(
+                engine.sample_stereo(true, false),
+                plain.sample_stereo(true, false)
+            );
+        }
+        assert_eq!(engine.voices[0].monitor.take_peak(Output::Trigger), 1.0);
+        assert_eq!(engine.voices[0].monitor.take_peak(Output::Trigger), 0.0);
+        assert_eq!(engine.voices[1].monitor.take_peak(Output::Main), 0.0);
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::time::Instant;
 fn nanos_per_sample(graph: &Graph, metering: bool) -> f64 {
     let mut engine = Engine::new(graph, 48_000.0);
     engine.metering = metering;
+    engine.watching = metering;
     (0..7)
         .map(|_| {
             let start = Instant::now();
