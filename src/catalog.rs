@@ -47,6 +47,15 @@ pub const MODULES: &[Entry] = &[
     Entry { code: "PICTURE", kind: Kind::Picture, category: "Sources", description: "A live picture: shift, rotate, recolor and feed the result back. Drop an image or connect whole picture/text media. Brightness/RGB scan outputs drive any signal input.", example: "PICTURE\nFRAMERATE 12\nFEEDBACK 0.35\nROTATE 2", parameters: "Frame rate 0.25–30 updates/s; Shift X/Y wrap; Rotation degrees; Brightness ±1; Contrast 0–4; Feedback 0–1 blends the previous result before transforming. Position/Y scan; Speed; Freeze; Reset; Gain. Up to 64×64 pixels. Text input becomes a colored character-bit pattern. Whole-media cables ignore scalar amount/offset.", aliases: "IMAGE FX, LIVE IMAGE, VISUAL FEEDBACK" },
     Entry { code: "TEXT FX", kind: Kind::TextFx, category: "Sources", description: "Live text: shift characters, scroll, scramble and feed the result back. Pictures become brightness-mapped characters; normalized and raw character outputs drive sound.", example: "TEXT FX\nhello strange world\nFRAMERATE 4\nCHARSHIFT 1\nFEEDBACK 0.5", parameters: "Frame rate 0.25–30 updates/s; Character shift ±95; Scroll ±256; Scramble 0–1; Feedback 0–1 chooses previous-result characters. Position/Speed scan; Freeze; Reset; Gain. Up to 256 Unicode characters. Whole-media input replaces local words. Main is code/127 clamped 0–1; Raw is Unicode. Full live text-to-speech is not supported; use numeric vowel modulation.", aliases: "TEXTFX, LIVE TEXT, WORDS, SCRAMBLE" },
     Entry {
+        code: "SYNTH",
+        kind: Kind::Synth,
+        category: "Sources",
+        description: "A whole voice: oscillator, filter and envelope. Drop KEYBOARD Pitch and Gate on it.",
+        example: "SYNTH\nSAW\nCUTOFF 400\nQ 2\nDEPTH 0.5\nATTACK 5 ms\nDECAY 200 ms\nSUSTAIN 0.7\nRELEASE 300 ms",
+        parameters: "SINE, SAW or SQUARE; Width of the square. Pitch cables land on Frequency, gates on Gate. Cutoff and Q of a 24 dB ladder filter; Depth 0–1 is how far the envelope opens it (6 octaves). Attack, Decay, Sustain, Release; Velocity; Gain.",
+        aliases: "SYNTH VOICE",
+    },
+    Entry {
         code: "KICK",
         kind: Kind::Kick,
         category: "Sources",

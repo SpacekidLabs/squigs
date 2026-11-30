@@ -2,7 +2,7 @@
 //! through the body or the Trigger parameter; Velocity is read when it arrives.
 use crate::{
     parser::Module,
-    units::{fall, Edge, Join, Noise},
+    units::{fall, oscillator, Edge, Join, Noise},
 };
 use std::f32::consts::{PI, TAU};
 
@@ -148,7 +148,7 @@ impl Hat {
             .zip([1.0, 1.483, 1.8, 2.546, 2.63, 3.897])
         {
             let step = (m.frequency.abs() * ratio).min(rate * 0.45) / rate;
-            metal += pulse(*phase, step);
+            metal += oscillator(*phase, step, 0.5)[2];
             *phase = (*phase + step).fract();
         }
         let source = metal * 0.16 + self.noise.sample() * 0.3;
@@ -166,24 +166,6 @@ impl Hat {
             .process(x * self.strike.level, struck, rate)
             * m.amplitude
     }
-}
-
-/// A square wave with its edges rounded over one sample.
-fn pulse(phase: f32, step: f32) -> f32 {
-    let edge = |t: f32| {
-        if step <= 0.0 {
-            0.0
-        } else if t < step {
-            let t = t / step;
-            t + t - t * t - 1.0
-        } else if t > 1.0 - step {
-            let t = (t - 1.0) / step;
-            t * t + t + t + 1.0
-        } else {
-            0.0
-        }
-    };
-    (if phase < 0.5 { 1.0 } else { -1.0 }) + edge(phase) - edge((phase + 0.5).fract())
 }
 
 #[cfg(test)]

@@ -19,3 +19,4 @@
 - **MIDI input:** notes play KEYBOARD, knobs can be assigned to controls. New dependency: midir (MIT).
 - **KICK, SNARE and HAT:** drum voices in one box each, and a Drum machine board.
 - **Filter models:** LPF, HPF, BPF and NOTCH offer LADDER and GRIT beside CLEAN, which stays the default.
+- **SYNTH:** a whole voice in one box; drop KEYBOARD's Pitch and Gate on it.

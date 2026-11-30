@@ -19,6 +19,7 @@ pub mod sequence;
 
 pub mod media;
 pub mod speech;
+pub mod synth;
 pub mod units;
 pub mod wavetable;
 

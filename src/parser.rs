@@ -73,6 +73,7 @@ pub enum Kind {
     Kick,
     Snare,
     Hat,
+    Synth,
     LineWave,
     LineMotion,
     LineFilter,
@@ -155,6 +156,7 @@ impl Kind {
             Self::Kick => "Kick drum",
             Self::Snare => "Snare drum",
             Self::Hat => "Hi-hat",
+            Self::Synth => "Synth voice",
             Self::LineWave => "Drawn waveform",
             Self::LineMotion => "Drawn envelope or motion",
             Self::LineFilter => "Drawn filter",
@@ -294,6 +296,7 @@ impl Kind {
                 | Self::Curve
                 | Self::Keyboard
                 | Self::PianoRoll
+                | Self::Synth
                 | Self::LineWave
                 | Self::LineMotion
         )
@@ -361,6 +364,10 @@ impl Kind {
                 Trigger, Velocity, Frequency, Decay, Mix, Brightness, Amplitude,
             ],
             Self::Hat => &[Trigger, Velocity, Frequency, Decay, Brightness, Amplitude],
+            Self::Synth => &[
+                Frequency, Gate, Velocity, Width, Cutoff, Resonance, Depth, Attack, Decay, Sustain,
+                Release, Amplitude,
+            ],
             Self::LineMotion => &[Trigger, Time, Loop, Amplitude],
             Self::LineFilter | Self::LineSpectrum => &[Mix, Amplitude],
             Self::LineShape => &[Drive, Amplitude],
@@ -1249,7 +1256,7 @@ impl Module {
                 Kind::Reduce => 4000.0,
                 _ => 220.0,
             },
-            amplitude: if matches!(kind, Kind::Osc | Kind::Noise | Kind::LineWave) {
+            amplitude: if matches!(kind, Kind::Osc | Kind::Noise | Kind::LineWave | Kind::Synth) {
                 0.3
             } else {
                 1.0
@@ -1310,7 +1317,11 @@ impl Module {
             threshold: if kind == Kind::NoiseGate { 0.02 } else { 0.5 },
             bits: 6.0,
             value: if kind == Kind::Offset { 0.0 } else { 0.5 },
-            wave: Wave::Sine,
+            wave: if kind == Kind::Synth {
+                Wave::Saw
+            } else {
+                Wave::Sine
+            },
             model: Default::default(),
             gate: if kind == Kind::Granular { 1.0 } else { 0.0 },
             clock: 0.0,
@@ -1465,6 +1476,7 @@ pub fn parse(text: &str) -> Option<Module> {
         "KICK" | "BASS DRUM" => Kind::Kick,
         "SNARE" | "SNARE DRUM" => Kind::Snare,
         "HAT" | "HIHAT" | "HI-HAT" => Kind::Hat,
+        "SYNTH" | "SYNTH VOICE" => Kind::Synth,
         // Settings of drawn lines; a box with this name has no drawing and stays silent.
         "LINE WAVE" => Kind::LineWave,
         "LINE MOTION" => Kind::LineMotion,

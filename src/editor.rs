@@ -4600,7 +4600,7 @@ impl Editor {
                             ui.colored_label(color(MINT), mode);
                             ui.label("Edit bars / draw curves on the canvas. Alt-click a step for a rest; double-click to type a value.");
                         }
-                        if matches!(m.kind, Kind::Osc | Kind::Lfo) && self.parameter_focus.is_none() {
+                        if matches!(m.kind, Kind::Osc | Kind::Lfo | Kind::Synth) && self.parameter_focus.is_none() {
                             ui.horizontal(|ui| {
                                 for (wave, name) in [(Wave::Sine, "SINE"), (Wave::Saw, "SAW"), (Wave::Square, "SQUARE")] {
                                     if ui.selectable_label(m.wave == wave, name).clicked() { parser::set_parameter(text, &["SINE", "SIN", "SAW", "SAWTOOTH", "SQUARE", "PULSE"], name); }
@@ -5217,7 +5217,17 @@ fn floating_frame() -> egui::Frame {
 fn parameter_scale(kind: Kind, param: Param) -> Option<f32> {
     match param {
         Param::Frequency => Some(
-            if matches!(kind, Kind::Osc | Kind::Ring | Kind::Reduce | Kind::Tts) {
+            if matches!(
+                kind,
+                Kind::Osc
+                    | Kind::Ring
+                    | Kind::Reduce
+                    | Kind::Tts
+                    | Kind::Synth
+                    | Kind::Kick
+                    | Kind::Snare
+                    | Kind::Hat
+            ) {
                 10.0
             } else {
                 0.1

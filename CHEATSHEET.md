@@ -4,7 +4,7 @@ Open **Modules** in the sidebar in the app for the searchable, click-to-place dr
 
 Draw a rectangle, put the module name on the first nonblank line, and connect it to another box with an arrow. Parameters go on separate lines. Click **Play** to listen.
 
-## 72 working modules
+## 73 working modules
 
 ### Sequencing & timing
 
@@ -38,6 +38,7 @@ Draw a rectangle, put the module name on the first nonblank line, and connect it
 |---|---|---|---|
 | PICTURE | A live picture: shift, rotate, recolor and feed the result back. Drop an image or connect whole picture/text media. Brightness/RGB scan outputs drive any signal input. | Frame rate 0.25–30 updates/s; Shift X/Y wrap; Rotation degrees; Brightness ±1; Contrast 0–4; Feedback 0–1 blends the previous result before transforming. Position/Y scan; Speed; Freeze; Reset; Gain. Up to 64×64 pixels. Text input becomes a colored character-bit pattern. Whole-media cables ignore scalar amount/offset. | IMAGE FX, LIVE IMAGE, VISUAL FEEDBACK |
 | TEXT FX | Live text: shift characters, scroll, scramble and feed the result back. Pictures become brightness-mapped characters; normalized and raw character outputs drive sound. | Frame rate 0.25–30 updates/s; Character shift ±95; Scroll ±256; Scramble 0–1; Feedback 0–1 chooses previous-result characters. Position/Speed scan; Freeze; Reset; Gain. Up to 256 Unicode characters. Whole-media input replaces local words. Main is code/127 clamped 0–1; Raw is Unicode. Full live text-to-speech is not supported; use numeric vowel modulation. | TEXTFX, LIVE TEXT, WORDS, SCRAMBLE |
+| SYNTH | A whole voice: oscillator, filter and envelope. Drop KEYBOARD Pitch and Gate on it. | SINE, SAW or SQUARE; Width of the square. Pitch cables land on Frequency, gates on Gate. Cutoff and Q of a 24 dB ladder filter; Depth 0–1 is how far the envelope opens it (6 octaves). Attack, Decay, Sustain, Release; Velocity; Gain. | SYNTH VOICE |
 | KICK | A bass drum. Send it a trigger or gate and it sounds. | Body or Trigger: a rising edge through 0.5 strikes; Velocity 0–1 is read then. Frequency is where the pitch ends, Depth 0–1 how far it falls; Decay to −60 dB; Drive; Gain. | BASS DRUM |
 | SNARE | A snare drum: two tones and a burst of wires. | Body or Trigger strikes; Velocity. Frequency and Decay; Mix from tone (0) to wires (1); Brightness 0–1 of the wires; Gain. | SNARE DRUM |
 | HAT | A hi-hat. A short Decay is closed, a long one open. | Body or Trigger strikes; Velocity. Frequency of the metal, Decay, Brightness 0–1; Gain. | HIHAT, HI-HAT |
@@ -144,6 +145,20 @@ hello strange world
 FRAMERATE 4
 CHARSHIFT 1
 FEEDBACK 0.5
+```
+
+### SYNTH
+
+```text
+SYNTH
+SAW
+CUTOFF 400
+Q 2
+DEPTH 0.5
+ATTACK 5 ms
+DECAY 200 ms
+SUSTAIN 0.7
+RELEASE 300 ms
 ```
 
 ### KICK

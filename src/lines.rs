@@ -209,9 +209,24 @@ pub fn landing(project: &Project, wire: Id) -> Option<Param> {
         return None;
     }
     let source = project.element(from.attached?)?.module()?;
+    Some(match carries(&source, from.output) {
+        Carries::Pitch => Param::Frequency,
+        Carries::Event => Param::Trigger,
+        Carries::Signal => return None,
+    })
+}
+
+/// What a box's output is for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Carries {
+    Pitch,
+    Event,
+    Signal,
+}
+pub fn carries(source: &crate::parser::Module, output: Output) -> Carries {
     let notes = source.pattern.mode != crate::sequence::ValueMode::Raw;
-    let main = from.output == Output::Main;
-    let voice = from.output.voice().map(|(_, port)| port);
+    let main = output == Output::Main;
+    let voice = output.voice().map(|(_, port)| port);
     let pitch = match source.kind {
         Kind::Keyboard | Kind::PianoRoll => main || voice == Some(0),
         Kind::Transpose => main,
@@ -225,20 +240,20 @@ pub fn landing(project: &Project, wire: Id) -> Option<Param> {
         | Kind::Multiplier
         | Kind::Swing
         | Kind::GateLength
-        | Kind::Compare => from.output != Output::Phase,
+        | Kind::Compare => output != Output::Phase,
         Kind::Steps if main => source.pattern.gate_grid,
-        Kind::Steps if from.output as usize >= Output::Row2 as usize => true,
+        Kind::Steps if output as usize >= Output::Row2 as usize => true,
         _ => {
-            matches!(from.output, Output::Gate | Output::Trigger | Output::End)
+            matches!(output, Output::Gate | Output::Trigger | Output::End)
                 || matches!(voice, Some(1 | 2))
         }
     };
     if pitch {
-        Some(Param::Frequency)
+        Carries::Pitch
     } else if event {
-        Some(Param::Trigger)
+        Carries::Event
     } else {
-        None
+        Carries::Signal
     }
 }
 

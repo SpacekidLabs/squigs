@@ -355,6 +355,11 @@ pub fn interpret_new_connection(project: &mut Project, wire: Id) {
         } else if !target.kind.has_input() {
             parameter = Some(match target.kind {
                 Kind::Adsr => Param::Gate,
+                Kind::Synth => match crate::lines::carries(&source, from.output) {
+                    crate::lines::Carries::Pitch => Param::Frequency,
+                    crate::lines::Carries::Event => Param::Gate,
+                    crate::lines::Carries::Signal => Param::Cutoff,
+                },
                 Kind::PianoRoll => Param::ClockInput,
                 Kind::Keyboard => Param::Note,
                 Kind::Steps | Kind::Curve => Param::Position,
@@ -363,6 +368,17 @@ pub fn interpret_new_connection(project: &mut Project, wire: Id) {
             });
             amount = parameter.unwrap().default_amount();
             mapping = Mapping::Replace;
+            if target.kind == Kind::Synth {
+                match parameter {
+                    // The pitch of whichever source, as it is.
+                    Some(Param::Frequency | Param::Gate) => amount = 1.0,
+                    // Moves the filter around where it is.
+                    _ => {
+                        amount = 2.0;
+                        mapping = Mapping::Octaves;
+                    }
+                }
+            }
             if source.data.is_some() && matches!(target.kind, Kind::Osc | Kind::Lfo) {
                 amount = 880.0;
                 offset = 110.0;

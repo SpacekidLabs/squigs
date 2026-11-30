@@ -3,12 +3,14 @@
 use crate::{
     drums::{Hat, Kick, Snare},
     parser::{Kind, Module},
+    synth::Synth,
 };
 
 pub enum Unit {
     Kick(Kick),
     Snare(Snare),
     Hat(Hat),
+    Synth(Synth),
 }
 impl Unit {
     pub fn new(kind: Kind, _rate: f32, seed: u32) -> Option<Self> {
@@ -16,6 +18,7 @@ impl Unit {
             Kind::Kick => Self::Kick(Kick::default()),
             Kind::Snare => Self::Snare(Snare::new(seed)),
             Kind::Hat => Self::Hat(Hat::new(seed)),
+            Kind::Synth => Self::Synth(Synth::default()),
             _ => return None,
         })
     }
@@ -24,6 +27,7 @@ impl Unit {
             Self::Kick(unit) => *unit = Kick::default(),
             Self::Snare(unit) => *unit = Snare::new(seed),
             Self::Hat(unit) => *unit = Hat::new(seed),
+            Self::Synth(unit) => *unit = Synth::default(),
         }
     }
     pub fn process(&mut self, input: f32, m: &Module, rate: f32) -> f32 {
@@ -31,6 +35,7 @@ impl Unit {
             Self::Kick(unit) => unit.process(input, m, rate),
             Self::Snare(unit) => unit.process(input, m, rate),
             Self::Hat(unit) => unit.process(input, m, rate),
+            Self::Synth(unit) => unit.process(m, rate),
         }
     }
 }
@@ -84,4 +89,28 @@ impl Noise {
         self.0 ^= self.0 << 5;
         self.0 as f32 / u32::MAX as f32 * 2.0 - 1.0
     }
+}
+
+/// Sine, saw and pulse at a phase, the last two without the aliasing of hard edges.
+pub fn oscillator(phase: f32, step: f32, width: f32) -> [f32; 3] {
+    let edge = |t: f32| {
+        if step <= 0.0 {
+            0.0
+        } else if t < step {
+            let t = t / step;
+            t + t - t * t - 1.0
+        } else if t > 1.0 - step {
+            let t = (t - 1.0) / step;
+            t * t + t + t + 1.0
+        } else {
+            0.0
+        }
+    };
+    let pulse = if phase < width { 1.0 } else { -1.0 };
+    // The mean of an uneven pulse is taken away.
+    [
+        (phase * std::f32::consts::TAU).sin(),
+        2.0 * phase - 1.0 - edge(phase),
+        pulse + edge(phase) - edge((phase + 1.0 - width).fract()) - (2.0 * width - 1.0),
+    ]
 }
