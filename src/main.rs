@@ -1,4 +1,5 @@
 mod editor;
+mod open_files;
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().collect();
@@ -23,6 +24,7 @@ fn main() -> eframe::Result {
         println!("Rendered 4 seconds to {path}");
         return Ok(());
     }
+    open_files::install();
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_inner_size([1280.0, 860.0])
         .with_min_inner_size([760.0, 560.0])

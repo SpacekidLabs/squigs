@@ -33,7 +33,7 @@ The supplied Squigs waveform icon is used in the macOS app bundle and the center
 
 The left navigation rail stays compact until you click a section or the hamburger button. Click the active section, the hamburger, or the panel’s × to collapse it. **Modules** searches the existing module catalog; **Library** contains example boards and patch recipes; **Projects** contains new/open/save actions; **Settings** contains canvas, audio, and reference controls. Opening and closing these panels does not change the patch.
 
-Sketches are saved as `.squigs` files. Sketches from before the rename (`.exaclibre`) still open: through Open, by dropping them on the window, or with `--open`. Saving one asks for a new `.squigs` name and leaves the old file as it was. See [IMPLEMENTATION.md](../IMPLEMENTATION.md) for the current implementation compared with the Squigs product vision.
+Sketches are saved as `.squigs` files. Sketches from before the rename (`.exaclibre`) still open: through Open, by dropping them on the window, or with `--open`. Saving one asks for a new `.squigs` name and leaves the old file as it was. On macOS you can also double-click a sketch in Finder or drop it on the Dock icon. Squigs shows one sketch at a time, so opening several opens the first and skips the rest. See [IMPLEMENTATION.md](../IMPLEMENTATION.md) for the current implementation compared with the Squigs product vision.
 
 ## Drawing and documents
 
@@ -64,7 +64,7 @@ Type `CURVE`, then drag inside its graph to draw a looping control curve with 25
 - **Steps:** the white **+** at the bottom adds an independent gate row and a matching Row output (up to eight rows total). Click its cells to toggle gates. Added rows share Length, Clock, Reset, Position, Direction and Width with the first row; their pulses do not depend on the first row's enabled steps.
 - **Clock:** click the Tempo field and type BPM, including decimals (for example `127.5`). The settings panel also uses BPM. Internal clock routing remains in Hz.
 - **UI controls:** add **KNOB**, **FADER** (or SLIDER), or **TOGGLE** from Control & movement. Click/drag to adjust their 0–1 output, then drag their output to a blue parameter input. Set the cable's amount/offset to scale that range and use Replace mapping when the control should replace the parameter's base value. Duplicate and arrange controls to build a panel; add a `LABEL Cutoff` line in a control's text to give it a custom heading. Value chips also accept typed values.
-- **Reopening:** closing the app records the current project in `~/.squigs/last-session.json`. The next launch opens that saved project, with a snapshot fallback if its file has moved. An explicit `--open` path overrides the remembered project. The normal save/discard prompt still applies.
+- **Reopening:** closing the app records the current project in `~/.squigs/last-session.json`. The next launch opens that saved project, with a snapshot fallback if its file has moved. An explicit `--open` path, or a sketch opened from Finder, overrides the remembered project. The normal save/discard prompt still applies.
 
 ## Patching
 

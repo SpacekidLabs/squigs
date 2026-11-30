@@ -2,6 +2,7 @@ mod controls;
 mod instruments;
 mod library;
 mod resonator;
+use crate::open_files;
 use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
@@ -217,6 +218,7 @@ pub struct Editor {
     confirm: Option<PendingAction>,
     /// A sketch file dropped on the window, opened once the unsaved-changes prompt is answered.
     dropped_sketch: Option<PathBuf>,
+    skipped_sketches: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -367,6 +369,7 @@ impl Editor {
             message_time: 0.0,
             confirm: None,
             dropped_sketch: None,
+            skipped_sketches: 0,
         }
     }
 
@@ -463,14 +466,14 @@ impl Editor {
                 .filter(|p| self.canvas.contains(*p))
                 .unwrap_or(self.canvas.center()),
         );
+        let mut sketches = open_files::take(ctx);
         for (i, file) in dropped.into_iter().enumerate() {
             let point = [point[0] + i as f32 * 28.0, point[1] + i as f32 * 28.0];
             if let Some(path) = file.path {
                 if project::is_sketch(&path) {
                     // A dropped sketch opens (after the unsaved-changes prompt) instead of
                     // being imported as media.
-                    self.dropped_sketch = Some(path);
-                    self.request(PendingAction::OpenDropped);
+                    sketches.push(path);
                     continue;
                 }
                 self.queue_import(path, point, ctx);
@@ -481,6 +484,7 @@ impl Editor {
                 }
             }
         }
+        self.open_sketches(sketches);
         for node in &self.graph.nodes {
             if !squigs::live_media::is_live(node.module.kind) {
                 continue;
@@ -4539,8 +4543,26 @@ impl Editor {
             PendingAction::OpenDropped => {
                 if let Some(path) = self.dropped_sketch.take() {
                     self.open_sketch(ctx, path);
+                    let skipped = std::mem::take(&mut self.skipped_sketches);
+                    if skipped > 0 {
+                        let others = if skipped == 1 {
+                            "1 other file was skipped.".to_owned()
+                        } else {
+                            format!("{skipped} other files were skipped.")
+                        };
+                        self.notify(ctx, format!("{} {others}", self.message));
+                    }
                 }
             }
+        }
+    }
+    /// Opens the first one, after the unsaved-changes prompt.
+    fn open_sketches(&mut self, sketches: Vec<PathBuf>) {
+        let mut sketches = sketches.into_iter();
+        if let Some(path) = sketches.next() {
+            self.dropped_sketch = Some(path);
+            self.skipped_sketches = sketches.len();
+            self.request(PendingAction::OpenDropped);
         }
     }
     fn open_sketch(&mut self, ctx: &egui::Context, path: PathBuf) {
@@ -5476,6 +5498,58 @@ mod tests {
                 editor.toolbar(ctx);
             },
         )
+    }
+
+    #[test]
+    fn opened_sketches_ask_before_replacing_unsaved_work_and_skip_the_rest() {
+        let dir = std::env::temp_dir().join(format!("squigs-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths: Vec<_> = ["a.squigs", "b.exaclibre", "c.squigs"]
+            .iter()
+            .map(|name| dir.join(name))
+            .collect();
+        let boards = [
+            Project::sequencing_board(),
+            Project::planning_board(),
+            Project::empty(),
+        ];
+        for (path, board) in paths.iter().zip(&boards) {
+            std::fs::write(path, serde_json::to_string(board).unwrap()).unwrap();
+        }
+        let mut e = Editor::create(egui::Context::default(), false);
+        let ctx = e.context.clone();
+        let frame = |e: &mut Editor| {
+            let _ = ctx.run(egui::RawInput::default(), |ctx| e.confirmation(ctx));
+        };
+        e.project = Project::empty();
+        e.saved = e.project.clone();
+
+        e.open_sketches(vec![]);
+        assert!(e.confirm.is_none());
+        e.open_sketches(paths.clone());
+        frame(&mut e);
+        assert_eq!(e.path.as_ref(), Some(&paths[0]));
+        assert!(!e.project.elements.is_empty());
+        assert_eq!(e.message, "Sketch opened. 2 other files were skipped.");
+
+        // Unsaved changes: nothing is replaced until the prompt is answered.
+        e.project = Project::default();
+        let unsaved = e.project.clone();
+        e.open_sketches(vec![paths[1].clone()]);
+        frame(&mut e);
+        assert!(matches!(e.confirm, Some(PendingAction::OpenDropped)));
+        assert!(e.project == unsaved);
+        e.saved = e.project.clone();
+        frame(&mut e);
+        assert!(e.confirm.is_none());
+        assert_eq!(e.path.as_ref(), Some(&paths[1]));
+        assert_eq!(e.message, "Sketch opened.");
+
+        e.open_sketches(vec![dir.join("missing.squigs")]);
+        frame(&mut e);
+        assert_eq!(e.path.as_ref(), Some(&paths[1]));
+        assert!(e.message.starts_with("Could not open"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
