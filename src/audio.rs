@@ -383,6 +383,7 @@ struct State {
     effect: Option<Box<crate::effects::Effect>>,
     modal: Option<Box<crate::resonator::Bank>>,
     shaper: Option<Box<Shaper>>,
+    spectral: Option<Box<crate::response::Spectral>>,
     phase: f32,
     weights: [f32; 3],
     filter: [f32; 2],
@@ -408,8 +409,12 @@ impl State {
             smooth: m.clone(),
             modal: (m.kind == Kind::Modal).then(|| Box::new(crate::resonator::Bank::new(m))),
             effect: crate::effects::Effect::new(m.kind, rate).map(Box::new),
-            shaper: matches!(m.kind, Kind::Drive | Kind::Clip | Kind::Fold | Kind::Wrap)
-                .then(Default::default),
+            shaper: matches!(
+                m.kind,
+                Kind::Drive | Kind::Clip | Kind::Fold | Kind::Wrap | Kind::LineShape
+            )
+            .then(Default::default),
+            spectral: (m.kind == Kind::LineSpectrum).then(Default::default),
             phase: if matches!(m.kind, Kind::Random | Kind::Reduce) {
                 1.0
             } else {
@@ -417,10 +422,10 @@ impl State {
             },
             weights,
             filter: [0.0; 2],
-            delay: if matches!(m.kind, Kind::Delay | Kind::Comb) {
-                vec![0.0; (rate * 4.0) as usize + 2]
-            } else {
-                vec![]
+            delay: match m.kind {
+                Kind::Delay | Kind::Comb => vec![0.0; (rate * 4.0) as usize + 2],
+                Kind::LineFilter => vec![0.0; 2 * crate::response::TAPS],
+                _ => vec![],
             },
             cursor: 0,
             noise: (id as u32).wrapping_mul(747796405).wrapping_add(1).max(1),
@@ -499,7 +504,7 @@ impl Engine {
                     ..Monitor::default()
                 }),
                 monitor_tick: 0,
-                table: Table::prepare(&n.module),
+                table: Table::prepare(&n.module, rate),
                 target: n.module.clone(),
                 state: State::new(&n.module, rate, n.id),
                 inputs: graph
@@ -639,6 +644,9 @@ impl Engine {
             }
             if let Some(shaper) = &mut s.shaper {
                 **shaper = Shaper::default();
+            }
+            if let Some(spectral) = &mut s.spectral {
+                spectral.reset();
             }
             if let (Some(live), Some(seed)) = (&mut s.live, &self.seeds[i]) {
                 live.reset(seed);
@@ -1092,7 +1100,32 @@ impl Engine {
                     }
                     s.held * m.amplitude
                 }
-                Kind::LineFilter | Kind::LineShape | Kind::LineSpectrum => input * m.amplitude,
+                Kind::LineFilter => {
+                    let wet = match &v.table {
+                        Table::Filter(taps) => crate::response::convolve(
+                            taps,
+                            &mut s.delay,
+                            &mut s.cursor,
+                            finite(input),
+                        ),
+                        _ => input,
+                    };
+                    (input * (1.0 - m.mix) + wet * m.mix) * m.amplitude
+                }
+                Kind::LineShape => match &v.table {
+                    Table::Transfer(curve) => {
+                        shaper(&mut s.shaper).process(input * m.drive, Curve::Drawn(curve))
+                            * m.amplitude
+                    }
+                    _ => input * m.amplitude,
+                },
+                Kind::LineSpectrum => {
+                    let wet = match (&v.table, &mut s.spectral) {
+                        (Table::Spectrum(gains), Some(spectral)) => spectral.process(input, gains),
+                        _ => input,
+                    };
+                    (input * (1.0 - m.mix) + wet * m.mix) * m.amplitude
+                }
                 Kind::Noise => {
                     s.noise ^= s.noise << 13;
                     s.noise ^= s.noise >> 17;

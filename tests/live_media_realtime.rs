@@ -42,6 +42,19 @@ fn live_feedback_playback_and_restart_neither_allocate_nor_free() {
             squigs::model::INK,
         );
     }
+    for role in squigs::lines::Role::CHOICES {
+        let line = project.add(
+            squigs::model::Drawing::Freehand {
+                points: vec![[0.0, 50.0], [80.0, 0.0], [200.0, 90.0]],
+            },
+            squigs::model::INK,
+        );
+        project.element_mut(line).unwrap().line = Some(squigs::lines::Line {
+            role,
+            chosen: None,
+            text: role.code().into(),
+        });
+    }
     let graph = squigs::graph::Graph::from_project(&project);
     let mut engine = squigs::audio::Engine::new(&graph, 44100.0);
     engine.metering = true;

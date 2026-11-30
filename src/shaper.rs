@@ -9,17 +9,19 @@ use std::f64::consts::LN_2;
 pub const DELAY: f32 = 3.7;
 
 #[derive(Clone, Copy)]
-pub enum Curve {
+pub enum Curve<'a> {
     Tanh,
+    Drawn(&'a crate::response::Transfer),
     /// Hard clip at ± this level.
     Clip(f32),
     Fold,
     Wrap,
 }
-impl Curve {
+impl Curve<'_> {
     pub fn plain(self, x: f64) -> f64 {
         match self {
             Self::Tanh => x.tanh(),
+            Self::Drawn(curve) => curve.value(x),
             Self::Clip(t) => x.clamp(-(t as f64), t as f64),
             Self::Fold => 1.0 - ((x + 1.0).rem_euclid(4.0) - 2.0).abs(),
             Self::Wrap => (x + 1.0).rem_euclid(2.0) - 1.0,
@@ -37,6 +39,7 @@ impl Curve {
                     t * a - 0.5 * t * t
                 }
             }
+            Self::Drawn(curve) => curve.antiderivative(x),
             // Both are periodic with zero mean, so their antiderivatives are too.
             Self::Fold => {
                 let u = (x + 1.0).rem_euclid(4.0);

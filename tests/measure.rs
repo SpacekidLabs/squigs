@@ -60,6 +60,28 @@ fn cost_per_module() {
         nanos_per_sample(&Graph::from_project(&project), false)
     };
     let empty = cost(&[]);
+    for role in squigs::lines::Role::CHOICES {
+        let mut project = Project::empty();
+        for _ in 0..10 {
+            let line = project.add(
+                Drawing::Freehand {
+                    points: vec![[0.0, 50.0], [80.0, 0.0], [200.0, 90.0]],
+                },
+                INK,
+            );
+            project.element_mut(line).unwrap().line = Some(squigs::lines::Line {
+                role,
+                chosen: None,
+                text: role.code().into(),
+            });
+        }
+        let nanos = (nanos_per_sample(&Graph::from_project(&project), false) - empty) / 10.0;
+        println!(
+            "{:12} {nanos:6.1} ns/sample  {:.3}%",
+            role.code(),
+            nanos * 48e-4
+        );
+    }
     for entry in squigs::catalog::MODULES {
         // Ten copies, so the cost stands out from timer noise.
         let nanos = (cost(&[entry.example; 10]) - empty) / 10.0;

@@ -22,6 +22,8 @@ pub mod instruments;
 mod effects;
 pub mod shaper;
 
+pub mod response;
+
 pub mod sampler;
 
 pub mod live_media;

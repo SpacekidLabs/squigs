@@ -23,7 +23,7 @@ pub enum Role {
 }
 impl Role {
     /// The module name its settings start with.
-    fn code(self) -> &'static str {
+    pub fn code(self) -> &'static str {
         match self {
             Self::Decoration => "",
             Self::Fader => "FADER",
@@ -598,6 +598,39 @@ mod tests {
             }
             assert!(largest < 0.015, "{settings}: {largest}");
             assert!(tops >= 9, "{settings}: {tops}");
+        }
+    }
+
+    #[test]
+    fn drawn_responses_process_sound_and_restart_exactly() {
+        for role in [Role::Filter, Role::Distortion, Role::Spectrum] {
+            let mut p = Project::empty();
+            let noise = boxed(&mut p, "NOISE\nAMP 0.5");
+            let line = scribble(&mut p);
+            let out = boxed(&mut p, "OUT");
+            cable(&mut p, noise, line, None);
+            cable(&mut p, line, out, None);
+            p.element_mut(line).unwrap().line.as_mut().unwrap().chosen = Some(role);
+            p.update_lines();
+            let graph = Graph::from_project(&p);
+            assert!(graph.warnings.is_empty(), "{:?}", graph.warnings);
+            let mut engine = Engine::new(&graph, 48_000.0);
+            let mut first = vec![];
+            for _ in 0..8000 {
+                engine.sample(true, false);
+                first.push(engine.value(line).unwrap());
+            }
+            let power = first[4000..].iter().map(|x| x * x).sum::<f32>() / 4000.0;
+            assert!(
+                power > 1e-4 && first != vec![0.0; 8000],
+                "{role:?}: {power}"
+            );
+            // Restart replays exactly.
+            engine.restart();
+            for (i, x) in first.iter().enumerate() {
+                engine.sample(true, false);
+                assert_eq!(engine.value(line), Some(*x), "{role:?} {i}");
+            }
         }
     }
 }

@@ -78,6 +78,12 @@ A drawn line is decoration until a cable joins it to a module (**A**, then drag 
 - **Straight line: a fader.** Drag the dot along it. Its position, 0–1, is the output: up is more, or right for lines closer to level. Use the cable's Amount and Offset for other ranges. Moves are smoothed over 15 ms.
 - **Waveform:** the drawing is one cycle, with Frequency and Gain. Where the pen went backwards, time goes on, so a circle plays as a full cycle; a line drawn right to left is read from its left end. If the ends don't meet, the last 3% leads back to the start. It is peak-normalized, without DC, and band-limited.
 - **Motion:** the drawing plays left to right, bottom 0 to top 1, once per trigger; **Time** (5 ms–30 s) sets its length and it then holds its last value. **Loop** repeats it. Without a trigger cable it starts with Play. Retriggers and loop points are smoothed over a few milliseconds. Outputs: value, Phase and End.
+- **Response:** the drawing shapes the sound going through it. Choose which in the inspector; a filter is the default.
+  - **Filter:** left is 20 Hz, right 20 kHz, top 0 dB, bottom −48 dB. Minimum phase, no delay.
+  - **Distortion:** left to right is the input from −1 to 1 (after Drive), bottom to top the output. Oversampled like DRIVE; delays low frequencies by 3.7 samples.
+  - **Spectrum:** same axes as the filter, but the drawn balance replaces the sound's own instead of adding to it. Delays by 1024 samples (21 ms at 48 kHz).
+
+  Where a response line passes the same point twice, the later part of the stroke counts.
 - **Freehand line:** its cables decide. Only outputs: a **waveform**. A cable into its Trigger: a **motion**. Sound going in: a **filter**. A cable dropped on the line itself goes to Frequency if it carries a pitch, to Trigger if it carries a gate or trigger, and otherwise counts as sound. The inspector (double-click the line) can override the choice, also with a distortion or a spectrum.
 
 ## Patching

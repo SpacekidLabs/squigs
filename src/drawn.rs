@@ -2,6 +2,7 @@
 use crate::{
     model::Point,
     parser::{Kind, Module},
+    response,
     wavetable::{self, Cycle},
 };
 
@@ -137,6 +138,7 @@ fn close(cycle: &mut [f32]) {
 }
 
 pub const TIME_POINTS: usize = 2048;
+const CURVE_POINTS: usize = 1025;
 
 /// What a voice reads while playing. Never changed by the audio thread.
 pub enum Table {
@@ -144,9 +146,14 @@ pub enum Table {
     /// One pass, 0…1.
     Time(Vec<f32>),
     Cycle(Box<Cycle>),
+    /// Impulse response of a filter.
+    Filter(Vec<f32>),
+    Transfer(response::Transfer),
+    /// Gain of every bin.
+    Spectrum(Vec<f32>),
 }
 impl Table {
-    pub fn prepare(m: &Module) -> Self {
+    pub fn prepare(m: &Module, rate: f32) -> Self {
         let Some(stroke) = &m.drawn else {
             return Self::None;
         };
@@ -157,6 +164,13 @@ impl Table {
                 Self::Cycle(Box::new(Cycle::new(&cycle)))
             }
             Kind::LineMotion => Self::Time(stroke.over_time(TIME_POINTS)),
+            Kind::LineFilter => Self::Filter(response::filter(&stroke.over_x(CURVE_POINTS), rate)),
+            Kind::LineShape => {
+                Self::Transfer(response::Transfer::new(&stroke.over_x(CURVE_POINTS)))
+            }
+            Kind::LineSpectrum => {
+                Self::Spectrum(response::spectrum(&stroke.over_x(CURVE_POINTS), rate))
+            }
             _ => Self::None,
         }
     }
