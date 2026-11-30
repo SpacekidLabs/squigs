@@ -94,7 +94,7 @@ Self-feedback, cross-modulation, nested loops, and larger networks are supported
 - **1 sample** explicitly delays that cable.
 - **Prefer live** prioritizes that cable for immediate processing. A fully immediate cycle still requires a delay and reports the conflict.
 
-Set a different cable to **1 sample** to move the boundary. There is no implicit feedback attenuation, saturation, or ±1 cable-amount cap. DELAY's internal feedback is also signed and uncapped. Use GAIN, CLIP, or DRIVE explicitly when you want those effects. Nonfinite numeric results reset to zero. Final speaker DC removal and soft limiting occur after the internal OUT signals, so they do not alter an OUT feedback connection.
+Set a different cable to **1 sample** to move the boundary. There is no implicit feedback attenuation, saturation, or ±1 cable-amount cap. DELAY's internal feedback is also signed and uncapped. Use GAIN, CLIP, or DRIVE explicitly when you want those effects. Nonfinite numeric results reset to zero. Final DC removal (5 Hz) and the peak limiter (above −1 dBFS only) come after the internal OUT signals, so they do not alter an OUT feedback connection.
 
 This is a causal sample-based graph, without an implicit zero-delay algebraic loop solver. DELAY has up to two seconds of allocated memory. Frequency, filter stability, time, mix, threshold, and bit-depth parameters retain their DSP-domain bounds. Available CPU and memory determine practical graph size; there is no fixed 128-module cap.
 

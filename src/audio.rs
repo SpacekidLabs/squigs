@@ -64,6 +64,8 @@ impl Monitor {
 }
 
 const METER_EVERY: usize = 101;
+/// Corner of the DC removal at the output.
+const OUTPUT_DC_HZ: f32 = 5.0;
 const TRANSPORT_PLAYING: usize = 1;
 const TRANSPORT_RESTART: usize = 2;
 
@@ -471,6 +473,8 @@ pub struct Engine {
     offset: [f32; 2],
     dc_input: [f32; 2],
     dc_output: [f32; 2],
+    dc_pole: f32,
+    limiter: crate::limiter::Limiter,
 }
 impl Engine {
     pub fn new(graph: &Graph, rate: f32) -> Self {
@@ -544,6 +548,8 @@ impl Engine {
             offset: [0.0; 2],
             dc_input: [0.0; 2],
             dc_output: [0.0; 2],
+            dc_pole: 1.0 - TAU * OUTPUT_DC_HZ / rate,
+            limiter: crate::limiter::Limiter::new(rate),
         }
     }
     pub fn inherit(&mut self, old: &mut Self) {
@@ -577,6 +583,7 @@ impl Engine {
         self.last = old.last;
         self.dc_input = old.dc_input;
         self.dc_output = old.dc_output;
+        std::mem::swap(&mut self.limiter, &mut old.limiter);
         self.transition = true;
     }
     pub fn restart(&mut self) {
@@ -646,11 +653,19 @@ impl Engine {
         self.offset = [0.0; 2];
         self.dc_input = [0.0; 2];
         self.dc_output = [0.0; 2];
+        self.limiter.reset();
         self.transition = false;
     }
     pub fn sample(&mut self, playing: bool, gate: bool) -> f32 {
         let frame = self.sample_stereo(playing, gate);
         (frame[0] + frame[1]) * 0.5
+    }
+    /// A box's main output after the last sample.
+    pub fn value(&self, id: Id) -> Option<f32> {
+        self.voices
+            .iter()
+            .position(|v| v.id == id)
+            .map(|i| self.values[i])
     }
     /// The exact completed medium currently read by the signal outputs.
     pub fn media_frame(&self, id: Id) -> Option<&crate::live_media::Frame> {
@@ -1291,24 +1306,28 @@ impl Engine {
                 *mark = now;
             }
         }
-        self.gain += self.smoothing * ((if playing { 0.55 } else { 0.0 }) - self.gain);
+        self.gain += self.smoothing * ((if playing { 1.0 } else { 0.0 }) - self.gain);
+        if playing && self.gain > 0.9998 {
+            self.gain = 1.0;
+        }
         // Each speaker retains independent DC removal and transition smoothing.
         let mut frame = [0.0; 2];
         for channel in 0..2 {
             let value = finite(output[channel]);
-            let dc = finite(value - self.dc_input[channel] + 0.995 * self.dc_output[channel]);
+            let dc =
+                finite(value - self.dc_input[channel] + self.dc_pole * self.dc_output[channel]);
             self.dc_input[channel] = value;
             self.dc_output[channel] = dc;
-            let raw = dc.tanh() * self.gain;
+            let raw = dc * self.gain;
             if self.transition {
                 self.offset[channel] = self.last[channel] - raw;
             }
-            frame[channel] = (raw + self.offset[channel]).clamp(-0.8, 0.8);
+            frame[channel] = finite(raw + self.offset[channel]);
             self.offset[channel] *= 1.0 - self.smoothing;
         }
         self.transition = false;
         self.last = frame;
-        frame
+        self.limiter.process(frame)
     }
 }
 
@@ -1425,7 +1444,7 @@ mod tests {
         for _ in 0..16000 {
             let x = a.sample(true, false);
             assert_eq!(x, b.sample(true, false));
-            assert!(x.is_finite() && x.abs() <= 0.8);
+            assert!(x.is_finite() && x.abs() <= crate::limiter::CEILING);
             energy += x * x;
         }
         assert!(energy > 0.01);
@@ -2210,7 +2229,7 @@ mod tests {
         let mut sum = 0.0;
         for i in 0..24000 {
             let s = e.sample(true, true);
-            assert!(s.is_finite() && s.abs() <= 0.8);
+            assert!(s.is_finite() && s.abs() <= crate::limiter::CEILING);
             if i > 12000 {
                 sum += s * s;
             }
@@ -2514,7 +2533,7 @@ mod tests {
         let mut energy = 0.0;
         for _ in 0..96000 {
             let x = e.sample(true, false);
-            assert!(x.is_finite() && x.abs() <= 0.8);
+            assert!(x.is_finite() && x.abs() <= crate::limiter::CEILING);
             energy += x * x;
         }
         assert!(energy > 1.0);
@@ -2598,7 +2617,69 @@ mod tests {
         }
         let mut next = Engine::new(&serial_patch(&["OSC\n880 Hz\nSQUARE", "OUT"]), 48000.0);
         next.inherit(&mut old);
-        assert!((next.sample(true, false) - last).abs() < 0.0001);
+        // The limiter's delay first plays out the old patch; then they join without a step.
+        for i in 0..=next.limiter.latency() {
+            let sample = next.sample(true, false);
+            assert!((sample - last).abs() < 0.035, "sample {i}");
+            last = sample;
+        }
+    }
+    #[test]
+    fn the_output_is_clean_below_the_ceiling_and_never_above_it() {
+        // A 220 Hz sine at half level arrives at half level: no saturation, no scaling.
+        let mut engine = Engine::new(&serial_patch(&["OSC\n220 Hz\nAMP 0.5", "OUT"]), 48000.0);
+        for _ in 0..48_000 {
+            engine.sample(true, false);
+        }
+        let (mut s, mut c, mut power, mut peak) = (0.0f64, 0.0f64, 0.0f64, 0.0f32);
+        for i in 0..48_000 {
+            let x = engine.sample(true, false);
+            let angle = i as f64 * std::f64::consts::TAU * 220.0 / 48_000.0;
+            s += x as f64 * angle.sin();
+            c += x as f64 * angle.cos();
+            power += (x as f64).powi(2);
+            peak = peak.max(x.abs());
+        }
+        assert!((peak - 0.5).abs() < 0.001, "{peak}");
+        let fundamental = (s * s + c * c) * 2.0 / 48_000.0;
+        let distortion = ((power - fundamental).max(0.0) / power).sqrt();
+        assert!(distortion < 1e-3, "{distortion}");
+
+        let mut p = Project::empty();
+        let add = |p: &mut Project, text: &str| {
+            p.add(
+                Drawing::Rectangle {
+                    position: [0.0; 2],
+                    size: [100.0; 2],
+                    text: text.into(),
+                },
+                INK,
+            )
+        };
+        let noise = add(&mut p, "NOISE");
+        let gain = add(&mut p, "GAIN\nGAIN 1.3");
+        let out = add(&mut p, "OUT\nGAIN 50");
+        for (a, b) in [(noise, gain), (gain, gain), (gain, out)] {
+            let end = |id| crate::model::Endpoint {
+                position: [0.0; 2],
+                attached: Some(id),
+                output: Output::Main,
+                parameter: None,
+            };
+            p.add(
+                Drawing::Arrow {
+                    from: end(a),
+                    to: end(b),
+                },
+                INK,
+            );
+        }
+        let mut engine = Engine::new(&Graph::from_project(&p), 48000.0);
+        for _ in 0..48_000 {
+            for x in engine.sample_stereo(true, false) {
+                assert!(x.is_finite() && x.abs() <= crate::limiter::CEILING);
+            }
+        }
     }
     #[test]
     fn adsr_releases_and_delay_has_a_tail() {
