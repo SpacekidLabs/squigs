@@ -398,6 +398,7 @@ struct State {
     modal: Option<Box<crate::resonator::Bank>>,
     shaper: Option<Box<Shaper>>,
     spectral: Option<Box<crate::response::Spectral>>,
+    unit: Option<Box<crate::units::Unit>>,
     phase: f32,
     weights: [f32; 3],
     filter: [f32; 2],
@@ -428,6 +429,7 @@ impl State {
                 Kind::Drive | Kind::Clip | Kind::Fold | Kind::Wrap | Kind::LineShape
             )
             .then(Default::default),
+            unit: crate::units::Unit::new(m.kind, rate, id as u32).map(Box::new),
             spectral: (m.kind == Kind::LineSpectrum).then(Default::default),
             phase: if matches!(m.kind, Kind::Random | Kind::Reduce) {
                 1.0
@@ -678,6 +680,9 @@ impl Engine {
             }
             if let Some(spectral) = &mut s.spectral {
                 spectral.reset();
+            }
+            if let Some(unit) = &mut s.unit {
+                unit.reset(voice.id as u32);
             }
             if let (Some(live), Some(seed)) = (&mut s.live, &self.seeds[i]) {
                 live.reset(seed);
@@ -1088,6 +1093,11 @@ impl Engine {
                     s.phase = (p + dt).rem_euclid(1.0);
                     x * m.amplitude
                 }
+                Kind::Kick | Kind::Snare | Kind::Hat => s
+                    .unit
+                    .as_mut()
+                    .expect("unit prepared with voice")
+                    .process(input, &m, self.rate),
                 Kind::LineWave => {
                     let dt = m.frequency.clamp(-self.rate * 0.45, self.rate * 0.45) / self.rate;
                     let value = match &v.table {

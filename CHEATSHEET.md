@@ -4,7 +4,7 @@ Open **Modules** in the sidebar in the app for the searchable, click-to-place dr
 
 Draw a rectangle, put the module name on the first nonblank line, and connect it to another box with an arrow. Parameters go on separate lines. Click **Play** to listen.
 
-## 69 working modules
+## 72 working modules
 
 ### Sequencing & timing
 
@@ -38,6 +38,9 @@ Draw a rectangle, put the module name on the first nonblank line, and connect it
 |---|---|---|---|
 | PICTURE | A live picture: shift, rotate, recolor and feed the result back. Drop an image or connect whole picture/text media. Brightness/RGB scan outputs drive any signal input. | Frame rate 0.25–30 updates/s; Shift X/Y wrap; Rotation degrees; Brightness ±1; Contrast 0–4; Feedback 0–1 blends the previous result before transforming. Position/Y scan; Speed; Freeze; Reset; Gain. Up to 64×64 pixels. Text input becomes a colored character-bit pattern. Whole-media cables ignore scalar amount/offset. | IMAGE FX, LIVE IMAGE, VISUAL FEEDBACK |
 | TEXT FX | Live text: shift characters, scroll, scramble and feed the result back. Pictures become brightness-mapped characters; normalized and raw character outputs drive sound. | Frame rate 0.25–30 updates/s; Character shift ±95; Scroll ±256; Scramble 0–1; Feedback 0–1 chooses previous-result characters. Position/Speed scan; Freeze; Reset; Gain. Up to 256 Unicode characters. Whole-media input replaces local words. Main is code/127 clamped 0–1; Raw is Unicode. Full live text-to-speech is not supported; use numeric vowel modulation. | TEXTFX, LIVE TEXT, WORDS, SCRAMBLE |
+| KICK | A bass drum. Send it a trigger or gate and it sounds. | Body or Trigger: a rising edge through 0.5 strikes; Velocity 0–1 is read then. Frequency is where the pitch ends, Depth 0–1 how far it falls; Decay to −60 dB; Drive; Gain. | BASS DRUM |
+| SNARE | A snare drum: two tones and a burst of wires. | Body or Trigger strikes; Velocity. Frequency and Decay; Mix from tone (0) to wires (1); Brightness 0–1 of the wires; Gain. | SNARE DRUM |
+| HAT | A hi-hat. A short Decay is closed, a long one open. | Body or Trigger strikes; Velocity. Frequency of the metal, Decay, Brightness 0–1; Gain. | HIHAT, HI-HAT |
 | SAMPLER | Drop audio onto this module. Trigger a one-shot or loop a sample region with pitch and reverse playback. | Trigger / Reset restart; Position sets sample start; End sets region end; Speed signed; Semitones ±48; Loop; Gain. End pulses at region boundaries. With Trigger patched, waits for an edge. | SAMPLE |
 | GRANULAR | Drop audio onto this module. Overlap windowed grains for clouds, frozen textures and independent pitch and scan speed. | Position; Speed scans independently of Semitones; Grain size 5–500 ms; Density 1–100 grains/s; Spread 0–1; Gate stops new grains; Trigger / Reset restart; Loop; Gain. Up to 32 grains, mono. | GRAINS |
 | TEXT | Readable text with a Unicode output; connect its body output to TTS for speech. | Position 0–1, Speed, Loop, Reset, Gain. Text is all non-parameter lines after TEXT. | TEXT FILE |
@@ -141,6 +144,35 @@ hello strange world
 FRAMERATE 4
 CHARSHIFT 1
 FEEDBACK 0.5
+```
+
+### KICK
+
+```text
+KICK
+FREQ 50
+DECAY 500 ms
+DEPTH 0.6
+DRIVE 1.5
+```
+
+### SNARE
+
+```text
+SNARE
+FREQ 180
+DECAY 250 ms
+MIX 0.6
+BRIGHTNESS 0.5
+```
+
+### HAT
+
+```text
+HAT
+FREQ 400
+DECAY 120 ms
+BRIGHTNESS 0.5
 ```
 
 ### SAMPLER

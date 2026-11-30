@@ -260,6 +260,8 @@ enum PendingAction {
     Samples,
     Resonators,
     LiveMedia,
+    /// One of `boards::BOARDS`.
+    Board(usize),
     Close,
 }
 
@@ -1321,6 +1323,11 @@ impl Editor {
             ] {
                 if ui.button(label).clicked() {
                     self.request(action);
+                }
+            }
+            for (index, (label, _)) in squigs::boards::BOARDS.iter().enumerate() {
+                if ui.button(*label).clicked() {
+                    self.request(PendingAction::Board(index));
                 }
             }
             ui.add_space(20.0);
@@ -4749,10 +4756,13 @@ impl Editor {
             | PendingAction::Instruments
             | PendingAction::Samples
             | PendingAction::Resonators
-            | PendingAction::LiveMedia => {
+            | PendingAction::LiveMedia
+            | PendingAction::Board(_) => {
                 let before = self.project.clone();
                 self.project = if matches!(action, PendingAction::New) {
                     Project::empty()
+                } else if let PendingAction::Board(index) = action {
+                    squigs::boards::BOARDS[index].1()
                 } else if matches!(action, PendingAction::LiveMedia) {
                     squigs::live_media::demo_project()
                 } else if matches!(action, PendingAction::Resonators) {

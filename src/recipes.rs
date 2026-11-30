@@ -7,9 +7,9 @@ use Mapping::{Linear, Octaves, Replace};
 use Output::{Gate, Main};
 
 /// A box: text, column and row.
-type Block = (&'static str, f32, f32);
+pub type Block = (&'static str, f32, f32);
 /// A cable: from, output, to, parameter, amount, mapping.
-type Wire = (usize, Output, usize, Option<Param>, f32, Mapping);
+pub type Wire = (usize, Output, usize, Option<Param>, f32, Mapping);
 
 const COLUMN: f32 = 250.0;
 const ROW: f32 = 215.0;
@@ -20,10 +20,10 @@ struct Recipe {
     wires: &'static [Wire],
 }
 
-const fn audio(from: usize, to: usize) -> Wire {
+pub const fn audio(from: usize, to: usize) -> Wire {
     (from, Main, to, None, 1.0, Linear)
 }
-const fn control(from: usize, to: usize, param: Param, amount: f32) -> Wire {
+pub const fn control(from: usize, to: usize, param: Param, amount: f32) -> Wire {
     (from, Main, to, Some(param), amount, Linear)
 }
 
@@ -282,10 +282,15 @@ const RECIPES: &[Recipe] = &[
 /// The wired patch for a recipe of `catalog::RECIPES`.
 pub fn build(title: &str) -> Option<Project> {
     let recipe = RECIPES.iter().find(|r| r.title == title)?;
-    let mut p = Project::empty();
+    let mut p = assemble(recipe.blocks, recipe.wires);
     p.title = recipe.title.into();
-    let ids: Vec<Id> = recipe
-        .blocks
+    Some(p)
+}
+
+/// A patch of labels on a grid of columns and rows.
+pub fn assemble(blocks: &[Block], wires: &[Wire]) -> Project {
+    let mut p = Project::empty();
+    let ids: Vec<Id> = blocks
         .iter()
         .map(|(text, column, row)| {
             let id = p.add(
@@ -302,7 +307,7 @@ pub fn build(title: &str) -> Option<Project> {
             id
         })
         .collect();
-    for (from, output, to, param, amount, mapping) in recipe.wires {
+    for (from, output, to, param, amount, mapping) in wires {
         let end = |id, output, parameter| Endpoint {
             position: [0.0; 2],
             attached: Some(id),
@@ -326,7 +331,7 @@ pub fn build(title: &str) -> Option<Project> {
             }
         }
     }
-    Some(p)
+    p
 }
 
 fn size(text: &str) -> Point {

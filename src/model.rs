@@ -640,7 +640,7 @@ impl Project {
         );
         p
     }
-    fn note(&mut self, text: &str, position: Point, size: f32, color: [u8; 3]) {
+    pub(crate) fn note(&mut self, text: &str, position: Point, size: f32, color: [u8; 3]) {
         let id = self.add(
             Drawing::Text {
                 position,

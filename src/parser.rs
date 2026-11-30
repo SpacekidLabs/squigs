@@ -70,6 +70,9 @@ pub enum Kind {
     Minimum,
     Maximum,
     Wrap,
+    Kick,
+    Snare,
+    Hat,
     LineWave,
     LineMotion,
     LineFilter,
@@ -149,6 +152,9 @@ impl Kind {
             Self::Minimum => "Minimum of two signals",
             Self::Maximum => "Maximum of two signals",
             Self::Wrap => "Wave wrapper",
+            Self::Kick => "Kick drum",
+            Self::Snare => "Snare drum",
+            Self::Hat => "Hi-hat",
             Self::LineWave => "Drawn waveform",
             Self::LineMotion => "Drawn envelope or motion",
             Self::LineFilter => "Drawn filter",
@@ -350,6 +356,11 @@ impl Kind {
             ],
             Self::Convert => &[Select, Amplitude],
             Self::Osc | Self::Lfo | Self::Ring | Self::LineWave => &[Frequency, Amplitude],
+            Self::Kick => &[Trigger, Velocity, Frequency, Depth, Decay, Drive, Amplitude],
+            Self::Snare => &[
+                Trigger, Velocity, Frequency, Decay, Mix, Brightness, Amplitude,
+            ],
+            Self::Hat => &[Trigger, Velocity, Frequency, Decay, Brightness, Amplitude],
             Self::LineMotion => &[Trigger, Time, Loop, Amplitude],
             Self::LineFilter | Self::LineSpectrum => &[Mix, Amplitude],
             Self::LineShape => &[Drive, Amplitude],
@@ -920,7 +931,7 @@ impl Param {
             Self::ShiftX => -1.0..=1.0,
             Self::ShiftY => -1.0..=1.0,
             Self::Rotate => -180.0..=180.0,
-            Self::Brightness if kind == Kind::Modal => 0.0..=1.0,
+            Self::Brightness if matches!(kind, Kind::Modal | Kind::Snare | Kind::Hat) => 0.0..=1.0,
             Self::Material => 0.0..=1.0,
             Self::Brightness => -1.0..=1.0,
             Self::Contrast => 0.0..=4.0,
@@ -1231,6 +1242,9 @@ impl Module {
                 | Kind::Swing => 2.0,
                 Kind::Curve => 0.25,
                 Kind::Ring => 40.0,
+                Kind::Kick => 50.0,
+                Kind::Snare => 180.0,
+                Kind::Hat => 400.0,
                 Kind::Reduce => 4000.0,
                 _ => 220.0,
             },
@@ -1268,10 +1282,17 @@ impl Module {
                 Kind::Crossfade | Kind::Tremolo | Kind::Phaser | Kind::Flanger | Kind::Chorus => {
                     0.5
                 }
+                Kind::Snare => 0.6,
                 _ => 0.35,
             },
             attack: if kind == Kind::Lpg { 0.002 } else { 0.02 },
-            decay: if kind == Kind::Modal { 1.5 } else { 0.2 },
+            decay: match kind {
+                Kind::Modal => 1.5,
+                Kind::Kick => 0.5,
+                Kind::Snare => 0.25,
+                Kind::Hat => 0.12,
+                _ => 0.2,
+            },
             sustain: 0.7,
             release: if kind == Kind::Reverb {
                 2.0
@@ -1280,7 +1301,11 @@ impl Module {
             } else {
                 0.4
             },
-            drive: if kind == Kind::LineShape { 1.0 } else { 3.0 },
+            drive: match kind {
+                Kind::LineShape => 1.0,
+                Kind::Kick => 1.5,
+                _ => 3.0,
+            },
             threshold: if kind == Kind::NoiseGate { 0.02 } else { 0.5 },
             bits: 6.0,
             value: if kind == Kind::Offset { 0.0 } else { 0.5 },
@@ -1338,7 +1363,11 @@ impl Module {
             shift_x: 0.0,
             shift_y: 0.0,
             rotate: 0.0,
-            brightness: if kind == Kind::Modal { 0.75 } else { 0.0 },
+            brightness: match kind {
+                Kind::Modal => 0.75,
+                Kind::Snare | Kind::Hat => 0.5,
+                _ => 0.0,
+            },
             contrast: 1.0,
             char_shift: 0.0,
             scroll: 0.0,
@@ -1431,6 +1460,9 @@ pub fn parse(text: &str) -> Option<Module> {
         "DCBLOCK" | "DC BLOCK" | "DC BLOCKER" => Kind::DcBlock,
         "MIN" | "MINIMUM" => Kind::Minimum,
         "MAX" | "MAXIMUM" => Kind::Maximum,
+        "KICK" | "BASS DRUM" => Kind::Kick,
+        "SNARE" | "SNARE DRUM" => Kind::Snare,
+        "HAT" | "HIHAT" | "HI-HAT" => Kind::Hat,
         // Settings of drawn lines; a box with this name has no drawing and stays silent.
         "LINE WAVE" => Kind::LineWave,
         "LINE MOTION" => Kind::LineMotion,
