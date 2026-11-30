@@ -37,7 +37,9 @@ cp "$binary" "$bundle/Contents/MacOS/Squigs.next"
 mv -f "$bundle/Contents/MacOS/Squigs.next" "$bundle/Contents/MacOS/Squigs"
 cp assets/Squigs.icns "$bundle/Contents/Resources/Squigs.icns"
 cp LICENSE assets/Caveat-LICENSE.txt README.md CHEATSHEET.md IMPLEMENTATION.md PARAMETER_RANGES.md "$bundle/Contents/Resources/"
-mkdir -p "$bundle/Contents/Resources/examples"
+mkdir -p "$bundle/Contents/Resources/examples" "$bundle/Contents/Resources/docs/images"
+cp docs/*.md "$bundle/Contents/Resources/docs/"
+cp docs/images/*.png "$bundle/Contents/Resources/docs/images/"
 cp examples/*.squigs "$bundle/Contents/Resources/examples/"
 # Squigs opens .squigs sketches and legacy .exaclibre ones; both are JSON.
 cat > "$bundle/Contents/Info.plist" <<PLIST
