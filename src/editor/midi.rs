@@ -177,17 +177,19 @@ impl Editor {
         let Some(devices) = &self.midi_devices else {
             return;
         };
-        ui.add_space(20.0);
-        ui.label(egui::RichText::new("MIDI").size(10.0).color(MUTED));
-        if devices.open.is_empty() {
-            ui.label("No MIDI device connected");
-        }
-        for (name, _) in &devices.open {
-            ui.label(name);
-        }
-        if let Some(error) = &devices.error {
-            ui.label(egui::RichText::new(error).size(11.0).color(MUTED));
-        }
+        ui.add_space(16.0);
+        super::heading(ui, "MIDI");
+        super::inset(ui, |ui| {
+            if devices.open.is_empty() {
+                ui.label("No MIDI device connected");
+            }
+            for (name, _) in &devices.open {
+                ui.label(name);
+            }
+            if let Some(error) = &devices.error {
+                ui.label(egui::RichText::new(error).size(11.0).color(MUTED));
+            }
+        });
     }
 }
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **One left menu:** Modules, Library and Projects are tabs of one panel with compact rows, groups that fold and a search for the examples. Click a module's row to place it; its help opens beside the menu.
+- **The Poly voice board** opens with its piano roll at full size.
 - **Autosave and crash recovery.** Unsaved work is copied in the background about every two seconds to `~/.squigs/recovery`. After a crash or forced quit, the next start offers to recover or discard it. Your own sketch file is never written: saving recovered work asks for a place and a name.
 - **Recent sketches** in the Projects panel.
 - **Master volume and choice of output device** in Settings. Recordings are taken before the volume.

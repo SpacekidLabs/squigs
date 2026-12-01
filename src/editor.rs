@@ -9,10 +9,15 @@ mod midi;
 mod own;
 mod resonator;
 mod settings;
+mod side;
 mod signals;
 use crate::open_files;
 use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
+};
+use side::{
+    heading, help_beside, icon_button, icon_button_at, inset, plain_name, search_field, Icon, Row,
+    ROW,
 };
 use squigs::{
     audio::Audio,
@@ -39,7 +44,6 @@ const ACCENT: Color32 = Color32::from_rgb(185, 172, 242);
 const CHROME: Color32 = Color32::from_rgb(23, 26, 29);
 const BORDER: Color32 = Color32::from_rgb(43, 47, 52);
 const TITLEBAR_HEIGHT: f32 = 38.0;
-const RAIL_WIDTH: f32 = 76.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum SidebarTab {
@@ -228,8 +232,9 @@ pub struct Editor {
     grid: bool,
     help: bool,
     sidebar: Option<SidebarTab>,
-    sidebar_hidden: bool,
     last_sidebar: SidebarTab,
+    open_groups: HashSet<&'static str>,
+    example_query: String,
     logo: egui::TextureHandle,
     window_title: String,
     module_query: String,
@@ -400,9 +405,10 @@ impl Editor {
             focus_text: false,
             grid: false,
             help: false,
-            sidebar: None,
-            sidebar_hidden: false,
+            sidebar: Some(SidebarTab::Modules),
             last_sidebar: SidebarTab::Modules,
+            open_groups: HashSet::from(["Yours", catalog::CATEGORIES[0], "Boards", "Recipes"]),
+            example_query: String::new(),
             logo,
             window_title: String::new(),
             module_query: String::new(),
@@ -1064,16 +1070,10 @@ impl Editor {
                     Stroke::new(1.0, BORDER),
                 );
                 // Leave the native traffic-light area entirely to AppKit.
-                if self.sidebar_hidden {
-                    let menu =
-                        Rect::from_min_size(rect.min + Vec2::new(88., 7.), Vec2::new(54., 28.));
-                    if ui
-                        .put(menu, egui::Button::new("Menu"))
-                        .on_hover_text("Show sidebar")
-                        .clicked()
-                    {
-                        self.sidebar_hidden = false;
-                        self.sidebar = Some(self.last_sidebar);
+                if self.sidebar.is_none() {
+                    let show = Rect::from_min_size(rect.min + Vec2::new(92., 5.), Vec2::splat(28.));
+                    if icon_button_at(ui, show, Icon::Panel, "Show the menu", false).clicked() {
+                        self.show_sidebar();
                     }
                 }
                 let drag_rect = Rect::from_min_max(rect.min + Vec2::new(154.0, 0.0), rect.max);
@@ -1145,160 +1145,49 @@ impl Editor {
             });
     }
 
-    fn toggle_sidebar(&mut self, tab: SidebarTab) {
-        self.sidebar_hidden = false;
-        self.finish_inline();
-        self.close_inspector();
-        self.gesture = None;
-        self.sidebar = if self.sidebar == Some(tab) {
-            None
+    fn sketch_name_ui(&self, ui: &mut egui::Ui) {
+        let title = egui::RichText::new(&self.project.title).size(15.0);
+        ui.add(egui::Label::new(title.color(color(INK))).truncate());
+        let state = if self.dirty() {
+            "Unsaved changes"
         } else {
-            Some(tab)
+            "All changes saved"
         };
-        self.last_sidebar = tab;
-    }
-
-    fn hide_sidebar(&mut self) {
-        self.finish_inline();
-        self.close_inspector();
-        self.gesture = None;
-        self.sidebar_hidden = true;
-        self.library.stop_audio();
-    }
-    fn sidebar_ui(&mut self, ctx: &egui::Context) {
-        if self.sidebar_hidden {
-            return;
-        }
-        egui::SidePanel::left("navigation-rail")
-            .exact_width(RAIL_WIDTH)
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(19, 21, 23))
-                    .inner_margin(8),
-            )
-            .show(ctx, |ui| {
-                ui.add_space(8.0);
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(60.0, 46.0), Sense::click());
-                let p = ui.painter();
-                p.rect_filled(rect.shrink2(Vec2::new(6.0, 0.0)), 12.0, CHROME);
-                p.rect_stroke(
-                    rect.shrink2(Vec2::new(6.0, 0.0)),
-                    12.0,
-                    Stroke::new(1.0, BORDER),
-                    StrokeKind::Inside,
-                );
-                for y in [-6.0, 0.0, 6.0] {
-                    p.line_segment(
-                        [
-                            rect.center() + Vec2::new(-8.0, y),
-                            rect.center() + Vec2::new(8.0, y),
-                        ],
-                        Stroke::new(1.5, color(INK)),
-                    );
-                }
-                if response.on_hover_text("Hide entire sidebar").clicked() {
-                    self.hide_sidebar();
-                }
-                ui.add_space(20.0);
-                for tab in [
-                    SidebarTab::Modules,
-                    SidebarTab::Library,
-                    SidebarTab::Projects,
-                    SidebarTab::Settings,
-                ] {
-                    let (rect, response) =
-                        ui.allocate_exact_size(Vec2::new(60.0, 74.0), Sense::click());
-                    let selected = self.sidebar == Some(tab);
-                    let ink = if selected {
-                        color(PARAMETER)
-                    } else {
-                        color(INK)
-                    };
-                    let icon_rect = Rect::from_center_size(
-                        rect.center_top() + Vec2::new(0.0, 23.0),
-                        Vec2::splat(46.0),
-                    );
-                    if selected || response.hovered() {
-                        ui.painter().rect_filled(
-                            icon_rect,
-                            12.0,
-                            if selected {
-                                Color32::from_rgb(29, 43, 60)
-                            } else {
-                                CHROME
-                            },
-                        );
-                    }
-                    navigation_icon(ui.painter(), icon_rect.center(), tab, ink);
-                    ui.painter().text(
-                        rect.center_bottom() - Vec2::new(0.0, 12.0),
-                        Align2::CENTER_CENTER,
-                        tab.label(),
-                        FontId::proportional(10.5),
-                        ink,
-                    );
-                    if response.on_hover_text(tab.label()).clicked() {
-                        self.toggle_sidebar(tab);
-                    }
-                }
-            });
-        if let Some(tab) = self.sidebar {
-            egui::SidePanel::left("sidebar-content")
-                .default_width(300.0)
-                .min_width(260.0)
-                .max_width(400.0)
-                .resizable(true)
-                .frame(egui::Frame::new().fill(CHROME).inner_margin(16))
-                .show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(tab.label()).size(18.0).strong());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .button("Close")
-                                .on_hover_text("Collapse sidebar")
-                                .clicked()
-                            {
-                                self.hide_sidebar();
-                            }
-                        });
-                    });
-                    ui.add_space(16.0);
-                    match tab {
-                        SidebarTab::Modules => self.modules_ui(ui, ctx),
-                        SidebarTab::Library => self.library_ui(ui, ctx),
-                        SidebarTab::Projects => self.projects_ui(ui, ctx),
-                        SidebarTab::Settings => self.settings_ui(ui),
-                    }
-                });
-        }
-    }
-
-    fn projects_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.label(egui::RichText::new(&self.project.title).font(sketch_font(25.0)));
-        ui.label(
-            egui::RichText::new(if self.dirty() {
-                "Unsaved changes"
-            } else {
-                "All changes saved"
-            })
-            .size(11.0)
-            .color(MUTED),
-        );
+        let file = self.path.as_deref().and_then(|p| p.file_name());
+        let text = match file {
+            Some(file) => format!("{} · {state}", file.to_string_lossy()),
+            None => state.into(),
+        };
+        let text = egui::RichText::new(text).size(11.5).color(MUTED);
+        let label = ui.add(egui::Label::new(text).truncate());
         if let Some(path) = &self.path {
-            ui.label(
-                egui::RichText::new(path.file_name().unwrap_or_default().to_string_lossy())
-                    .size(11.0)
-                    .color(MUTED),
-            )
-            .on_hover_text(path.display().to_string());
+            label.on_hover_text(path.display().to_string());
         }
-        ui.add_space(16.0);
-        if ui.button("New sketch                  ⌘N").clicked() {
+    }
+    fn projects_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        inset(ui, |ui| self.sketch_name_ui(ui));
+        ui.add_space(10.0);
+        let row = |ui: &mut egui::Ui, text: &str, shortcut: &str| {
+            Row {
+                shortcut,
+                ..Row::new(text)
+            }
+            .show(ui, ("project", text))
+            .clicked()
+        };
+        if row(ui, "New sketch", "⌘N") {
             self.request(PendingAction::New);
         }
-        if ui.button("Import files…").clicked() {
+        if row(ui, "Open sketch…", "⌘O") {
+            self.request(PendingAction::Open);
+        }
+        if row(ui, "Save", "⌘S") {
+            self.save(ctx, false);
+        }
+        if row(ui, "Save as…", "Shift ⌘S") {
+            self.save(ctx, true);
+        }
+        if row(ui, "Import files…", "") {
             if let Some(paths) = rfd::FileDialog::new().pick_files() {
                 let point = self.world(self.canvas.center());
                 for (i, path) in paths.into_iter().enumerate() {
@@ -1310,78 +1199,87 @@ impl Editor {
                 }
             }
         }
-        if ui.button("Open sketch…              ⌘O").clicked() {
-            self.request(PendingAction::Open);
-        }
-        if ui.button("Save                             ⌘S").clicked() {
-            self.save(ctx, false);
-        }
-        if ui.button("Save as…                    ⇧⌘S").clicked() {
-            self.save(ctx, true);
-        }
-        ui.add_space(16.0);
+        ui.add_space(14.0);
+        egui::TopBottomPanel::bottom("projects-note")
+            .show_separator_line(false)
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(0, 10)))
+            .show_inside(ui, |ui| heading(ui, "Your sketches stay on your Mac."));
         self.recent_ui(ui, ctx);
-        ui.label(
-            egui::RichText::new("Your sketches stay on your Mac.")
-                .size(11.0)
-                .color(MUTED),
-        );
     }
 
     fn recipes_ui(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.label(
-                egui::RichText::new("STARTING POINTS")
-                    .size(10.0)
-                    .color(MUTED),
-            );
-            for (label, action) in [
-                ("Draw a sound · first steps", PendingAction::Lesson),
-                ("Pictures, words & feedback", PendingAction::LiveMedia),
-                ("Samples & grain clouds", PendingAction::Samples),
-                (
-                    "Imaginary materials · resonator bank",
-                    PendingAction::Resonators,
-                ),
-                ("Keys, notes & stereo", PendingAction::Instruments),
-                ("Anything into sound · speech demo", PendingAction::Media),
-                ("A little signal, a little motion", PendingAction::Example),
-                ("Sound sketches · planning board", PendingAction::Planning),
-                ("Sequence sketches", PendingAction::Sequencing),
-            ] {
-                if ui.button(label).clicked() {
-                    self.request(action);
+        search_field(ui, &mut self.example_query, "Search examples");
+        ui.add_space(6.0);
+        let query = self.example_query.trim().to_lowercase();
+        let searching = !query.is_empty();
+        let boards: Vec<(&str, PendingAction)> = [
+            ("Draw a sound · first steps", PendingAction::Lesson),
+            ("Pictures, words & feedback", PendingAction::LiveMedia),
+            ("Samples & grain clouds", PendingAction::Samples),
+            (
+                "Imaginary materials · resonator bank",
+                PendingAction::Resonators,
+            ),
+            ("Keys, notes & stereo", PendingAction::Instruments),
+            ("Anything into sound · speech demo", PendingAction::Media),
+            ("A little signal, a little motion", PendingAction::Example),
+            ("Sound sketches · planning board", PendingAction::Planning),
+            ("Sequence sketches", PendingAction::Sequencing),
+        ]
+        .into_iter()
+        .chain(
+            squigs::boards::BOARDS
+                .iter()
+                .enumerate()
+                .map(|(index, (label, _))| (*label, PendingAction::Board(index))),
+        )
+        .filter(|(label, _)| label.to_lowercase().contains(&query))
+        .collect();
+        let recipes: Vec<_> = catalog::RECIPES
+            .iter()
+            .filter(|(title, text)| {
+                title.to_lowercase().contains(&query) || text.to_lowercase().contains(&query)
+            })
+            .collect();
+        egui::ScrollArea::vertical()
+            .id_salt("example-list")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if boards.is_empty() && recipes.is_empty() {
+                    ui.add_space(8.0);
+                    heading(ui, "No matching examples.");
                 }
-            }
-            for (index, (label, _)) in squigs::boards::BOARDS.iter().enumerate() {
-                if ui.button(*label).clicked() {
-                    self.request(PendingAction::Board(index));
-                }
-            }
-            ui.add_space(20.0);
-            ui.label(egui::RichText::new("PATCH RECIPES").size(10.0).color(MUTED));
-            ui.label(
-                egui::RichText::new("Small ideas to build on your canvas.")
-                    .size(11.0)
-                    .color(MUTED),
-            );
-            let mut insert = None;
-            for (title, recipe) in catalog::RECIPES {
-                egui::CollapsingHeader::new(*title).show(ui, |ui| {
-                    ui.label(*recipe);
-                    let button = ui
-                        .add(egui::Button::new("Insert patch").sense(Sense::click_and_drag()))
-                        .on_hover_text("Click to insert, or drag onto the canvas");
-                    button.dnd_set_drag_payload(RecipeDrag(title));
-                    if button.clicked() {
-                        insert = Some(*title);
+                if !boards.is_empty() && self.group(ui, "Boards", searching) {
+                    for (label, action) in boards {
+                        let row = Row {
+                            icon: Some(Icon::Board),
+                            detail: "Open",
+                            ..Row::new(label)
+                        };
+                        if row.show(ui, ("board", label)).clicked() {
+                            self.request(action);
+                        }
                     }
-                });
-            }
-            if let Some(title) = insert {
-                self.insert_recipe(title, None);
-            }
-        });
+                }
+                if !recipes.is_empty() && self.group(ui, "Recipes", searching) {
+                    for (title, text) in recipes {
+                        let response = Row {
+                            icon: Some(Icon::Recipe),
+                            detail: "Insert",
+                            drag: true,
+                            ..Row::new(title)
+                        }
+                        .show(ui, ("recipe", title));
+                        response.dnd_set_drag_payload(RecipeDrag(title));
+                        let help = format!("{text}\n\nClick to insert, or drag onto the canvas.");
+                        help_beside(ui, &response, &help);
+                        if response.clicked() {
+                            self.insert_recipe(title, None);
+                        }
+                    }
+                }
+                ui.add_space(12.0);
+            });
     }
     /// Adds a recipe as one undo step, centered on `point` (or the view) and moved to
     /// free space below if something is there.
@@ -1435,47 +1333,57 @@ impl Editor {
     }
 
     fn settings_ui(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new("CANVAS").size(10.0).color(MUTED));
-        ui.checkbox(&mut self.grid, "Dotted canvas");
-        let mut show = self.settings.show_signals;
-        if ui.checkbox(&mut show, "Cables show signals").changed() {
-            self.change_settings(|s| s.show_signals = show);
-        }
-        if ui.button("Fit drawing                 ⇧1").clicked() {
-            self.fit();
-        }
-        ui.horizontal(|ui| {
-            if ui.button("Undo  ⌘Z").clicked() {
-                self.undo();
+        egui::ScrollArea::vertical()
+            .id_salt("settings")
+            .auto_shrink([false, false])
+            .show(ui, |ui| self.settings_list_ui(ui));
+    }
+    fn settings_list_ui(&mut self, ui: &mut egui::Ui) {
+        let row = |ui: &mut egui::Ui, text: &str, shortcut: &str| {
+            Row {
+                shortcut,
+                ..Row::new(text)
             }
-            if ui.button("Redo  ⇧⌘Z").clicked() {
-                self.redo();
+            .show(ui, ("setting", text))
+            .clicked()
+        };
+        heading(ui, "Canvas");
+        inset(ui, |ui| {
+            ui.checkbox(&mut self.grid, "Dotted canvas");
+            let mut show = self.settings.show_signals;
+            if ui.checkbox(&mut show, "Cables show signals").changed() {
+                self.change_settings(|s| s.show_signals = show);
             }
         });
-        ui.add_space(20.0);
-        ui.label(egui::RichText::new("AUDIO").size(10.0).color(MUTED));
-        self.audio_settings_ui(ui);
-        if ui.button("Reconnect audio device").clicked() {
+        if row(ui, "Fit drawing", "Shift 1") {
+            self.fit();
+        }
+        if row(ui, "Undo", "⌘Z") {
+            self.undo();
+        }
+        if row(ui, "Redo", "Shift ⌘Z") {
+            self.redo();
+        }
+        ui.add_space(16.0);
+        heading(ui, "Audio");
+        inset(ui, |ui| self.audio_settings_ui(ui));
+        ui.add_space(4.0);
+        if row(ui, "Reconnect audio device", "") {
             self.retry_audio();
         }
-        if ui.button("Restart patch").clicked() {
+        if row(ui, "Restart patch", "") {
             if let Some(a) = &self.audio {
                 a.restart();
             }
         }
         self.midi_settings_ui(ui);
         self.costs_ui(ui);
-        ui.add_space(20.0);
-        if ui.button("Keyboard & module guide    F1").clicked() {
+        ui.add_space(16.0);
+        heading(ui, "Help");
+        if row(ui, "Keyboard & module guide", "F1") {
             self.help = true;
         }
-        ui.add_space(20.0);
-        ui.label(egui::RichText::new("Squigs").font(sketch_font(26.0)));
-        ui.label(
-            egui::RichText::new("Draw a synthesizer.")
-                .size(12.0)
-                .color(MUTED),
-        );
+        ui.add_space(12.0);
     }
 
     fn transport_buttons(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, width: f32) {
@@ -1633,7 +1541,7 @@ impl Editor {
     }
 
     fn toolbar(&mut self, ctx: &egui::Context) {
-        let button_width = ((self.canvas.width() - 144.0) / 10.0).clamp(16.0, 48.0);
+        let button_width = ((self.canvas.width() - 160.0) / 10.0).clamp(16.0, 48.0);
         egui::Area::new("tools".into())
             .pivot(Align2::CENTER_TOP)
             .fixed_pos(self.canvas.center_top() + Vec2::new(0.0, 16.0))
@@ -5086,83 +4994,71 @@ impl Editor {
 
     fn modules_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let mut insert = None;
-        ui.label(
-            egui::RichText::new(format!("{} little building blocks", catalog::MODULES.len()))
-                .font(sketch_font(27.0))
-                .color(color(MINT)),
+        search_field(
+            ui,
+            &mut self.module_query,
+            &format!("Search {} modules", catalog::MODULES.len()),
         );
-        ui.add(
-            egui::TextEdit::singleline(&mut self.module_query)
-                .hint_text("Search names, aliases, or sounds…")
-                .desired_width(f32::INFINITY),
-        );
-        ui.label(
-            egui::RichText::new("Click + to place a box. Connect it with an arrow.")
-                .size(11.0)
-                .color(MUTED),
-        );
+        ui.add_space(6.0);
+        egui::TopBottomPanel::bottom("modules-footer")
+            .show_separator_line(false)
+            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(0, 6)))
+            .show_inside(ui, |ui| {
+                let row = Row {
+                    shortcut: "F1",
+                    ..Row::new("Cheatsheet")
+                };
+                if row.show(ui, "cheatsheet").clicked() {
+                    self.help = true;
+                    self.reference_tab = 1;
+                }
+            });
+        let searching = !self.module_query.trim().is_empty();
         egui::ScrollArea::vertical()
             .id_salt("module-list")
-            .max_height((ctx.screen_rect().height() - 315.0).max(160.0))
+            .auto_shrink([false, false])
             .show(ui, |ui| {
-                self.own_modules_ui(ui);
-                let mut count = 0;
+                let mut count = self.own_modules_ui(ui);
                 for &category in catalog::CATEGORIES {
                     let entries: Vec<_> = catalog::MODULES
                         .iter()
                         .filter(|e| e.category == category && e.matches(&self.module_query))
                         .collect();
-                    if entries.is_empty() {
+                    count += entries.len();
+                    if entries.is_empty() || !self.group(ui, category, searching) {
                         continue;
                     }
-                    ui.add_space(10.0);
-                    ui.label(
-                        egui::RichText::new(category.to_uppercase())
-                            .size(10.0)
-                            .color(MUTED),
-                    );
                     for entry in entries {
-                        count += 1;
-                        ui.push_id(entry.code, |ui| {
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .button("+")
-                                    .on_hover_text(format!(
-                                        "Place {}\n{}",
-                                        entry.code, entry.example
-                                    ))
-                                    .clicked()
-                                {
-                                    insert = Some(entry);
-                                }
-                                ui.vertical(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(entry.code).strong().color(color(INK)),
-                                    );
-                                    ui.label(
-                                        egui::RichText::new(entry.kind.name())
-                                            .size(11.0)
-                                            .color(MUTED),
-                                    )
-                                    .on_hover_text(format!(
-                                        "{}\n{}\nAliases: {}",
-                                        entry.description, entry.parameters, entry.aliases
-                                    ));
-                                });
-                            });
-                        });
+                        let name = plain_name(entry.code);
+                        let kind = entry.kind.name();
+                        let response = Row {
+                            detail: if kind.eq_ignore_ascii_case(&name) {
+                                ""
+                            } else {
+                                kind
+                            },
+                            action: Some(Icon::Plus),
+                            ..Row::new(&name)
+                        }
+                        .show(ui, ("module", entry.code));
+                        let help = format!(
+                            "{}\n\n{}\n\nAliases: {}",
+                            entry.description, entry.parameters, entry.aliases
+                        );
+                        help_beside(ui, &response, &help);
+                        if response.clicked() {
+                            insert = Some(entry);
+                        }
                     }
                 }
                 if count == 0 {
-                    ui.add_space(20.0);
-                    ui.label("No matching modules. Try ‘filter’, ‘noise’, or ‘glide’.");
+                    ui.add_space(8.0);
+                    heading(
+                        ui,
+                        "No matching modules. Try ‘filter’, ‘noise’, or ‘glide’.",
+                    );
                 }
             });
-        ui.separator();
-        if ui.button("Open the cheatsheet").clicked() {
-            self.help = true;
-            self.reference_tab = 1;
-        }
         if let Some(entry) = insert {
             self.place_module(entry);
             self.notify(
@@ -5189,7 +5085,7 @@ impl Editor {
                         0 => {
                             ui.label("Drag blue values to change them directly. Shift-drag is fine adjustment; double-click a value to type. Paint STEPS bars or draw a CURVE inside its box. Alt-click a step to rest.\n\n1. Draw a rectangle (R). Type a module name on its first line.\n2. Draw another box named OUT.\n3. Connect the boxes with the arrow tool (A).\n4. Click Play or press Space. Double-click any box to change its sound.");
                             ui.add_space(8.0);
-                            ui.label(format!("Open Modules in the sidebar and click + beside any of the {} modules.", catalog::MODULES.len()));
+                            ui.label(format!("Open Modules in the sidebar and click any of the {} modules.", catalog::MODULES.len()));
                             ui.label(egui::RichText::new("Small patches to try").font(sketch_font(28.0)).color(ACCENT));
                             for (title, recipe) in catalog::RECIPES {
                                 ui.add_space(8.0); ui.label(egui::RichText::new(*title).strong());
@@ -5259,7 +5155,7 @@ impl eframe::App for Editor {
         self.poll_signals(ctx);
         self.poll_midi(ctx);
         self.library.poll(ctx);
-        if self.sidebar_hidden || self.sidebar != Some(SidebarTab::Library) {
+        if self.sidebar != Some(SidebarTab::Library) {
             self.library.stop_audio();
         }
         self.keyboard(ctx);
@@ -5777,65 +5673,6 @@ fn draw_arrow(p: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke, zoom: f32, se
     p.line_segment([b - d * length + n * length * 0.45, b], stroke);
     p.line_segment([b - d * length - n * length * 0.45, b], stroke);
 }
-fn navigation_icon(p: &egui::Painter, c: Pos2, tab: SidebarTab, ink: Color32) {
-    let s = Stroke::new(1.5, ink);
-    match tab {
-        SidebarTab::Modules => {
-            for x in [-6.0, 6.0] {
-                for y in [-6.0, 6.0] {
-                    p.rect_stroke(
-                        Rect::from_center_size(c + Vec2::new(x, y), Vec2::splat(8.0)),
-                        2.0,
-                        s,
-                        StrokeKind::Inside,
-                    );
-                }
-            }
-        }
-        SidebarTab::Library => {
-            p.add(egui::Shape::closed_line(
-                vec![
-                    c + Vec2::new(-10.0, -8.0),
-                    c + Vec2::new(-2.0, -8.0),
-                    c + Vec2::new(1.0, -5.0),
-                    c + Vec2::new(10.0, -5.0),
-                    c + Vec2::new(10.0, 9.0),
-                    c + Vec2::new(-10.0, 9.0),
-                ],
-                s,
-            ));
-        }
-        SidebarTab::Projects => {
-            let top = c + Vec2::new(0.0, -11.0);
-            let left = c + Vec2::new(-10.0, -5.0);
-            let right = c + Vec2::new(10.0, -5.0);
-            let bottom = c + Vec2::new(0.0, 11.0);
-            p.add(egui::Shape::closed_line(
-                vec![
-                    top,
-                    right,
-                    c + Vec2::new(10.0, 5.0),
-                    bottom,
-                    c + Vec2::new(-10.0, 5.0),
-                    left,
-                ],
-                s,
-            ));
-            for (a, b) in [(left, c), (right, c), (c, bottom)] {
-                p.line_segment([a, b], s);
-            }
-        }
-        SidebarTab::Settings => {
-            p.circle_stroke(c, 7.5, s);
-            p.circle_stroke(c, 3.0, s);
-            for i in 0..8 {
-                let v = Vec2::angled(i as f32 * std::f32::consts::TAU / 8.0);
-                p.line_segment([c + v * 7.5, c + v * 11.0], Stroke::new(2.5, ink));
-            }
-        }
-    }
-}
-
 fn tool_icon(p: &egui::Painter, c: Pos2, tool: Tool, ink: Color32) {
     let s = Stroke::new(1.4, ink);
     match tool {
@@ -5996,54 +5833,91 @@ mod tests {
         let project = e.project.clone();
         let graph = e.graph.clone();
         let size = Vec2::new(1280.0, 860.0);
-        shell_frame(&mut e, size, vec![]);
-        let rail_canvas = e.canvas;
-        let modules = Pos2::new(38.0, 153.0);
-        shell_frame(
-            &mut e,
-            size,
-            vec![egui::Event::PointerMoved(modules), button(modules, true)],
-        );
-        shell_frame(&mut e, size, vec![button(modules, false)]);
+        fn click(e: &mut Editor, size: Vec2, at: Pos2) {
+            let press = vec![egui::Event::PointerMoved(at), button(at, true)];
+            shell_frame(e, size, press);
+            shell_frame(e, size, vec![button(at, false)]);
+            shell_frame(e, size, vec![]);
+        }
+        fn center(e: &Editor, kind: &str, name: &str) -> Pos2 {
+            let response = e.context.read_response(egui::Id::new((kind, name)));
+            response.unwrap_or_else(|| panic!("{name}")).rect.center()
+        }
+        for _ in 0..2 {
+            shell_frame(&mut e, size, vec![]);
+        }
         assert!(e.sidebar == Some(SidebarTab::Modules));
-        assert!(e.canvas.left() > rail_canvas.left() + 250.0);
-        let projects = Pos2::new(38.0, 317.0);
-        shell_frame(
-            &mut e,
-            size,
-            vec![egui::Event::PointerMoved(projects), button(projects, true)],
-        );
-        shell_frame(&mut e, size, vec![button(projects, false)]);
-        assert!(e.sidebar == Some(SidebarTab::Projects));
-        let hamburger = Pos2::new(38.0, 77.0);
-        shell_frame(
-            &mut e,
-            size,
-            vec![
-                egui::Event::PointerMoved(hamburger),
-                button(hamburger, true),
-            ],
-        );
-        shell_frame(&mut e, size, vec![button(hamburger, false)]);
-        shell_frame(&mut e, size, vec![]);
-        assert!(e.sidebar_hidden);
-        assert!(e.canvas.left() < rail_canvas.left() - 60.);
-        let restore = Pos2::new(115., 21.);
-        shell_frame(
-            &mut e,
-            size,
-            vec![egui::Event::PointerMoved(restore), button(restore, true)],
-        );
-        shell_frame(&mut e, size, vec![button(restore, false)]);
-        assert!(!e.sidebar_hidden);
+        let open = e.canvas.left();
+        for (kind, name, tab) in [
+            ("menu-tab", "Library", SidebarTab::Library),
+            ("menu-icon", "Settings", SidebarTab::Settings),
+            ("menu-tab", "Projects", SidebarTab::Projects),
+            ("menu-tab", "Projects", SidebarTab::Projects),
+        ] {
+            let at = center(&e, kind, name);
+            click(&mut e, size, at);
+            assert!(e.sidebar == Some(tab), "{name}");
+        }
+        let at = center(&e, "menu-icon", "Hide the menu");
+        click(&mut e, size, at);
+        assert!(e.sidebar.is_none());
+        assert!(e.canvas.left() < open - 250.0);
+        let at = center(&e, "menu-icon", "Show the menu");
+        click(&mut e, size, at);
         assert!(
             e.sidebar == Some(SidebarTab::Projects),
-            "Menu reopens the last section"
+            "The menu reopens on the last tab"
         );
+        let at = center(&e, "menu-tab", "Modules");
+        click(&mut e, size, at);
+        let category = catalog::CATEGORIES[1];
+        let at = center(&e, "menu-group", category);
+        click(&mut e, size, at);
+        assert!(e.open_groups.contains(category));
+        let at = center(&e, "menu-group", category);
+        click(&mut e, size, at);
+        assert!(!e.open_groups.contains(category));
         e.sync_graph();
         assert_eq!(e.project, project);
         assert_eq!(e.graph, graph);
         assert!(!e.dirty());
+    }
+
+    #[test]
+    fn a_module_row_places_its_module_as_one_undo_step() {
+        let mut e = Editor::create(egui::Context::default());
+        let size = Vec2::new(1280.0, 860.0);
+        for _ in 0..2 {
+            shell_frame(&mut e, size, vec![]);
+        }
+        let before = e.project.clone();
+        let entry = catalog::MODULES
+            .iter()
+            .find(|m| m.category == catalog::CATEGORIES[0])
+            .unwrap();
+        let id = egui::Id::new(("menu-row", ("module", entry.code)));
+        let at = e.context.read_response(id).unwrap().rect.center();
+        shell_frame(
+            &mut e,
+            size,
+            vec![egui::Event::PointerMoved(at), button(at, true)],
+        );
+        shell_frame(&mut e, size, vec![button(at, false)]);
+        assert_eq!(e.project.elements.len(), before.elements.len() + 1);
+        e.undo();
+        assert_eq!(e.project, before);
+    }
+
+    #[test]
+    fn menu_names_keep_only_abbreviations_in_capitals() {
+        for (code, name) in [
+            ("PIANO ROLL", "Piano roll"),
+            ("TEXT FX", "Text FX"),
+            ("LFO", "LFO"),
+            ("GATELENGTH", "Gatelength"),
+        ] {
+            assert_eq!(plain_name(code), name);
+        }
     }
 
     #[test]

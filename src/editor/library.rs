@@ -341,11 +341,33 @@ fn size_label(bytes: u64) -> String {
 }
 impl Editor {
     pub(super) fn library_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.library.examples, false, "Files");
-            ui.selectable_value(&mut self.library.examples, true, "Examples");
-        });
-        ui.separator();
+        let width = ui.available_width();
+        egui::Frame::new()
+            .fill(BG)
+            .corner_radius(8)
+            .inner_margin(2)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for (examples, label) in [(false, "Files"), (true, "Examples")] {
+                        let on = self.library.examples == examples;
+                        let text = egui::RichText::new(label).size(12.5).color(if on {
+                            color(INK)
+                        } else {
+                            MUTED
+                        });
+                        let button = egui::Button::new(text)
+                            .fill(if on { PANEL } else { Color32::TRANSPARENT })
+                            .stroke(Stroke::NONE)
+                            .corner_radius(6)
+                            .min_size(Vec2::new((width - 6.0) / 2.0, 26.0));
+                        if ui.add(button).clicked() {
+                            self.library.examples = examples;
+                        }
+                    }
+                });
+            });
+        ui.add_space(8.0);
         if self.library.examples {
             self.library.stop_audio();
             self.recipes_ui(ui);
@@ -364,113 +386,118 @@ impl Editor {
             }
         }
         let mut navigate = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 5.0;
-            if ui
-                .add_enabled(self.library.cursor > 0, egui::Button::new("‹"))
-                .on_hover_text("Back")
-                .clicked()
-            {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let back = self.library.cursor > 0;
+            let forward = self.library.cursor + 1 < self.library.history.len();
+            let parent = self.library.directory.parent().map(|p| p.to_owned());
+            let step = |ui: &mut egui::Ui, on: bool, icon: Icon, label: &str| {
+                ui.add_enabled_ui(on, |ui| icon_button(ui, icon, label, false).clicked())
+                    .inner
+            };
+            if step(ui, back, Icon::Back, "Back") {
                 self.library.cursor -= 1;
                 navigate = Some((self.library.history[self.library.cursor].clone(), false));
             }
-            if ui
-                .add_enabled(
-                    self.library.cursor + 1 < self.library.history.len(),
-                    egui::Button::new("›"),
-                )
-                .on_hover_text("Forward")
-                .clicked()
-            {
+            if step(ui, forward, Icon::Forward, "Forward") {
                 self.library.cursor += 1;
                 navigate = Some((self.library.history[self.library.cursor].clone(), false));
             }
-            if ui
-                .add_enabled(
-                    self.library.directory.parent().is_some(),
-                    egui::Button::new("Up"),
-                )
-                .on_hover_text("Parent folder")
-                .clicked()
-            {
-                navigate = self
-                    .library
-                    .directory
-                    .parent()
-                    .map(|p| (p.to_owned(), true));
+            if step(ui, parent.is_some(), Icon::Up, "Parent folder") {
+                navigate = parent.map(|p| (p, true));
             }
-            if ui
-                .button("Folder…")
-                .on_hover_text("Choose any folder on your computer")
-                .clicked()
-            {
+            let here = self.library.directory.file_name();
+            let here = here.map_or("Computer".into(), |n| n.to_string_lossy());
+            ui.add_space(6.0);
+            let width = (ui.available_width() - 34.0).max(30.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(width, 28.0),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_min_width(width);
+                    ui.add(egui::Label::new(egui::RichText::new(here).size(13.0)).truncate())
+                        .on_hover_text(self.library.directory.display().to_string());
+                },
+            );
+            let more = icon_button(ui, Icon::More, "Folder options", false);
+            let popup = ui.make_persistent_id("library-more");
+            if more.clicked() {
+                ui.memory_mut(|m| m.toggle_popup(popup));
+            }
+            let mut open = None;
+            let mut choose = false;
+            egui::popup_below_widget(
+                ui,
+                popup,
+                &more,
+                egui::PopupCloseBehavior::CloseOnClickOutside,
+                |ui| {
+                    ui.set_min_width(200.0);
+                    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+                        for (name, path) in [
+                            ("Home", home.clone()),
+                            ("Desktop", home.join("Desktop")),
+                            ("Downloads", home.join("Downloads")),
+                            ("Documents", home.join("Documents")),
+                            ("Music", home.join("Music")),
+                            ("Volumes", PathBuf::from("/Volumes")),
+                            ("Computer", PathBuf::from("/")),
+                        ] {
+                            if Row::new(name).show(ui, ("place", name)).clicked() {
+                                open = Some((path, true));
+                            }
+                        }
+                    }
+                    ui.separator();
+                    let field = ui.add(
+                        egui::TextEdit::singleline(&mut self.library.address)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("Folder path"),
+                    );
+                    if (field.has_focus() || field.lost_focus())
+                        && ctx.input(|i| i.key_pressed(Key::Enter))
+                    {
+                        let text = self.library.address.trim();
+                        let path = if text == "~" || text.starts_with("~/") {
+                            let home = std::env::var_os("HOME")
+                                .map(PathBuf::from)
+                                .unwrap_or_else(|| PathBuf::from("/"));
+                            home.join(text.trim_start_matches('~').trim_start_matches('/'))
+                        } else {
+                            PathBuf::from(text)
+                        };
+                        open = Some((path, true));
+                    }
+                    choose = Row::new("Choose folder…")
+                        .show(ui, "place-choose")
+                        .clicked();
+                    if Row::new("Refresh").show(ui, "place-refresh").clicked() {
+                        open = Some((self.library.directory.clone(), false));
+                    }
+                    if ui
+                        .checkbox(&mut self.library.hidden, "Show hidden files")
+                        .changed()
+                    {
+                        open = Some((self.library.directory.clone(), false));
+                    }
+                    if choose || open.is_some() {
+                        ui.memory_mut(|m| m.close_popup());
+                    }
+                },
+            );
+            if choose {
                 if let Some(p) = rfd::FileDialog::new()
                     .set_directory(&self.library.directory)
                     .pick_folder()
                 {
-                    navigate = Some((p, true));
+                    open = Some((p, true));
                 }
             }
-            if ui
-                .button("Refresh")
-                .on_hover_text("Refresh folder")
-                .clicked()
-            {
-                navigate = Some((self.library.directory.clone(), false));
-            }
+            navigate = open.or(navigate.take());
         });
-        ui.horizontal(|ui| {
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut self.library.address)
-                    .desired_width((ui.available_width() - 54.0).max(60.0))
-                    .hint_text("Folder path"),
-            );
-            if ((field.has_focus() || field.lost_focus())
-                && ctx.input(|i| i.key_pressed(Key::Enter)))
-                || ui.button("Go").clicked()
-            {
-                let text = self.library.address.trim();
-                let path = if text == "~" || text.starts_with("~/") {
-                    let home = std::env::var_os("HOME")
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| PathBuf::from("/"));
-                    home.join(text.trim_start_matches('~').trim_start_matches('/'))
-                } else {
-                    PathBuf::from(text)
-                };
-                navigate = Some((path, true));
-            }
-        });
-        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            egui::ComboBox::from_id_salt("library-places")
-                .selected_text("Places")
-                .show_ui(ui, |ui| {
-                    for (name, path) in [
-                        ("Home", home.clone()),
-                        ("Desktop", home.join("Desktop")),
-                        ("Downloads", home.join("Downloads")),
-                        ("Documents", home.join("Documents")),
-                        ("Music", home.join("Music")),
-                        ("Volumes", PathBuf::from("/Volumes")),
-                        ("Computer", PathBuf::from("/")),
-                    ] {
-                        if ui.selectable_label(false, name).clicked() {
-                            navigate = Some((path, true));
-                        }
-                    }
-                });
-        }
-        ui.add(
-            egui::TextEdit::singleline(&mut self.library.filter)
-                .hint_text("Filter this folder…")
-                .desired_width(f32::INFINITY),
-        );
-        if ui
-            .checkbox(&mut self.library.hidden, "Show hidden files")
-            .changed()
-        {
-            navigate = Some((self.library.directory.clone(), false));
-        }
+        ui.add_space(4.0);
+        search_field(ui, &mut self.library.filter, "Search this folder");
+        ui.add_space(6.0);
         if let Some((path, remember)) = navigate.take() {
             self.library.navigate(path, remember);
         }
@@ -491,48 +518,25 @@ impl Editor {
             .max_height(list_height)
             .min_scrolled_height(60.)
             .auto_shrink([false, false])
-            .show_rows(ui, 26., rows.len(), |ui, range| {
+            .show_rows(ui, ROW, rows.len(), |ui, range| {
                 for i in range {
                     let e = &self.library.entries[rows[i]];
-                    let (r, response) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 26.),
-                        Sense::click_and_drag(),
-                    );
                     let chosen = self
                         .library
                         .selected
                         .as_ref()
                         .is_some_and(|s| s.path == e.path);
-                    if chosen || response.hovered() {
-                        ui.painter().rect_filled(
-                            r,
-                            4.,
-                            if chosen {
-                                Color32::from_rgb(35, 55, 73)
-                            } else {
-                                PANEL
-                            },
-                        );
-                    }
-                    let label = format!("{}  {}", if e.directory { ">" } else { "·" }, e.name);
-                    let mut job = egui::text::LayoutJob::simple(
-                        label,
-                        FontId::proportional(12.),
-                        if e.directory {
-                            color(PARAMETER)
+                    let response = Row {
+                        icon: Some(if e.directory {
+                            Icon::Folder
                         } else {
-                            color(INK)
-                        },
-                        (r.width() - 12.0).max(1.0),
-                    );
-                    job.wrap.max_rows = 1;
-                    job.wrap.break_anywhere = true;
-                    let galley = ui.painter().layout_job(job);
-                    ui.painter().galley(
-                        r.left_center() + Vec2::new(5.0, -galley.size().y / 2.0),
-                        galley,
-                        color(INK),
-                    );
+                            Icon::File
+                        }),
+                        selected: chosen,
+                        drag: true,
+                        ..Row::new(&e.name)
+                    }
+                    .show(ui, ("file", &e.path));
                     if !e.directory {
                         response.dnd_set_drag_payload(FileDrag(e.path.clone()));
                     }
@@ -573,7 +577,10 @@ impl Editor {
             ui.label("Showing the first 10,000 entries. Open a smaller folder.");
         }
         ui.separator();
-        ui.label(egui::RichText::new("PREVIEW").size(10.).color(MUTED));
+        heading(ui, "Preview");
+        inset(ui, |ui| self.preview_ui(ui, ctx));
+    }
+    fn preview_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let Some(entry) = self.library.selected.clone() else {
             ui.label("Select a file to preview it. Drag a file onto the canvas to import it.");
             return;

@@ -90,7 +90,7 @@ impl Editor {
         }
     }
     /// At the top of the module list.
-    pub(super) fn own_modules_ui(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn own_modules_ui(&mut self, ui: &mut egui::Ui) -> usize {
         let query = self.module_query.to_uppercase();
         let names: Vec<_> = self
             .own_modules
@@ -98,25 +98,20 @@ impl Editor {
             .filter(|name| name.contains(query.trim()))
             .cloned()
             .collect();
-        if names.is_empty() {
-            return;
+        if names.is_empty() || !self.group(ui, "Yours", !query.trim().is_empty()) {
+            return names.len();
         }
-        ui.add_space(10.0);
-        ui.label(egui::RichText::new("YOURS").size(10.0).color(MUTED));
-        for name in names {
-            ui.push_id(("own", &name), |ui| {
-                ui.horizontal(|ui| {
-                    if ui
-                        .button("+")
-                        .on_hover_text(format!("Place {name}"))
-                        .clicked()
-                    {
-                        self.place_own_module(&name);
-                    }
-                    ui.label(egui::RichText::new(&name).strong().color(color(INK)));
-                });
-            });
+        for name in &names {
+            let label = plain_name(name);
+            let row = Row {
+                action: Some(Icon::Plus),
+                ..Row::new(&label)
+            };
+            if row.show(ui, ("own", name)).clicked() {
+                self.place_own_module(name);
+            }
         }
+        names.len()
     }
     fn place_own_module(&mut self, name: &str) {
         let Some(dir) = &self.modules_dir else {

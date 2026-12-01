@@ -162,20 +162,20 @@ impl Editor {
         if self.settings.recent.is_empty() {
             return;
         }
-        ui.label(
-            egui::RichText::new("RECENT SKETCHES")
-                .size(10.0)
-                .color(super::MUTED),
-        );
+        super::heading(ui, "Recent");
         let mut open = None;
         egui::ScrollArea::vertical()
             .id_salt("recent-sketches")
-            .max_height(260.0)
+            .auto_shrink([false, false])
             .show(ui, |ui| {
                 for path in &self.settings.recent {
                     let name = path.file_stem().unwrap_or_default().to_string_lossy();
-                    if ui
-                        .add(egui::Button::new(name).truncate())
+                    let row = super::Row {
+                        icon: Some(super::Icon::File),
+                        ..super::Row::new(&name)
+                    };
+                    if row
+                        .show(ui, ("recent", path))
                         .on_hover_text(path.display().to_string())
                         .clicked()
                     {
@@ -186,7 +186,6 @@ impl Editor {
         if let Some(path) = open {
             self.open_recent(ctx, path);
         }
-        ui.add_space(16.0);
     }
 }
 

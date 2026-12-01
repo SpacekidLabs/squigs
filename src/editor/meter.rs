@@ -1,5 +1,5 @@
 //! CPU load in the title bar and the costliest boxes in Settings.
-use super::{Editor, MUTED};
+use super::Editor;
 use eframe::egui::{self, Vec2};
 use squigs::model::{Drawing, Id};
 
@@ -60,12 +60,8 @@ impl Editor {
             return;
         }
         let dropouts = audio.dropouts();
-        ui.add_space(20.0);
-        ui.label(
-            egui::RichText::new("COSTLIEST BOXES")
-                .size(10.0)
-                .color(MUTED),
-        );
+        ui.add_space(16.0);
+        super::heading(ui, "Costliest boxes");
         let mut find = None;
         for (id, share) in costs {
             let name = self.project.element(id).and_then(|e| match &e.drawing {
@@ -74,9 +70,13 @@ impl Editor {
                 }
                 _ => None,
             });
-            let label = format!("{} · {:.1}%", name.unwrap_or_default(), share * 100.0);
-            if ui
-                .add(egui::Button::new(label).truncate())
+            let (name, share) = (name.unwrap_or_default(), format!("{:.1}%", share * 100.0));
+            let row = super::Row {
+                shortcut: &share,
+                ..super::Row::new(&name)
+            };
+            if row
+                .show(ui, ("cost", id))
                 .on_hover_text("Select this box")
                 .clicked()
             {
@@ -84,11 +84,7 @@ impl Editor {
             }
         }
         if dropouts > 0 {
-            ui.label(
-                egui::RichText::new(format!("{dropouts} dropouts since the device opened"))
-                    .size(11.0)
-                    .color(MUTED),
-            );
+            super::heading(ui, &format!("{dropouts} dropouts since the device opened"));
         }
         if let Some(id) = find {
             self.reveal(id);
