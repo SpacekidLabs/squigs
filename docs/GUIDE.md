@@ -95,7 +95,7 @@ A drawn line is decoration until a cable joins it to a module (**A**, then drag 
 - **C** closes the selected frame into one box and opens it again; so does its right-click menu. Cables that cross it become ports. A port stays when its cable goes; parameter ports are dragged like any blue box.
 - A cable dropped on a closed frame goes to the nearest input port. To add a port, open the frame and lay a cable across its edge.
 - **Poly voices:** double-click a frame and set Voices to 2–8. A KEYBOARD or PIANO ROLL outside it then plays it as that many copies, one per note: cables from its Pitch, Gate, Trigger and Velocity carry each copy's own note, all other cables reach every copy, and what comes out is added up. Anything that changes the pitch on the way, like TRANSPOSE, belongs inside the frame. When all voices are taken, a released one or else the oldest fades out in 3 ms for the new note. A copy without a note that has been silent sleeps and costs next to nothing.
-- **Your own modules:** right-click a frame and save it to your modules. Write its name in any box, or click + beside it in the module list, and a copy comes in. The sketch keeps that copy: it opens without your library, and replacing the module later doesn't change it. A name that belongs to a built-in module is refused. The files are ordinary sketches in `~/.squigs/modules`.
+- **Your own modules:** right-click a frame and save it to your modules. Write its name in any box, or click it under **Yours** in Modules, and a copy comes in. The sketch keeps that copy: it opens without your library, and replacing the module later doesn't change it. A name that belongs to a built-in module is refused. The files are ordinary sketches in `~/.squigs/modules`.
 - Frames change how a sketch looks, never how it sounds. Frames can hold frames.
 
 ## Patching
@@ -329,11 +329,11 @@ Video/MIDI decoding, spectral analysis, arbitrary structured-data transformation
 
 Write `TTS` with a `SAY hello` line, reveal its blue Trigger input with +, and patch a clock, step gate or keyboard Trigger output into it. With Trigger connected, speech waits for a rising crossing of 0.5, plays once, and stops. A new pulse restarts the phrase immediately; a held-high input does not repeat. Reset can also restart it. Unpatched speech retains its Loop setting. Press Play to run the patch.
 
-The top toolbar includes labeled tools, Play/Stop, recording and Restart. Labels collapse to shortcuts in narrow windows. The sidebar hamburger or Close button hides the entire sidebar, including its icon rail; **Menu** in the title bar restores the last section. Drag the sidebar edge to resize menus; the library shows truncated filenames with full paths on hover.
+The top toolbar includes labeled tools, Play/Stop, recording and Restart. Labels collapse to shortcuts in narrow windows. Drag the menu's edge to resize it; the library shows truncated filenames with full paths on hover.
 
 ## Local file library
 
-**Library → Files** browses folders on your computer. Use Back/Forward/Up, enter a folder path, choose Folder…, or jump to Home, Desktop, Downloads, Documents, Music and mounted volumes in Places. Double-click a folder to enter it. Filter searches filenames in the current folder; hidden files are optional. Refresh updates the listing after external file changes.
+**Library → Files** browses folders on your computer. Use the back, forward and parent-folder arrows; the **⋯** button jumps to Home, Desktop, Downloads, Documents, Music and mounted volumes, takes a folder path, chooses any folder, and shows hidden files. Double-click a folder to enter it. The search field filters the current folder; Refresh in the same menu updates the listing after external file changes.
 
 Select a file to preview it: PNG/JPEG images, readable text, audio waveforms with duration and automatic playback on a single click (Listen/Stop is also available), or a raw-byte preview for other formats. **Quick Look** opens the macOS preview for formats such as PDFs and videos. Audio preview stops when you select another file, navigate away, close Library, or reach the clip's end. It is separate from patch playback and recording.
 

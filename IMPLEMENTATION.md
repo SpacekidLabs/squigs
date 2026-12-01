@@ -14,14 +14,14 @@ The supplied project vision is the product direction. This increment adds the re
 | Friendly names | Partial: fixed aliases and catalog search exist; fuzzy suggestions, custom aliases and broader natural-language names are missing. Typed text is retained. |
 | Instruments and recipes | Partial: playable example boards and written patch recipes exist. Editable composite kick/snare/synth presets, reusable custom instruments and macro mappings are missing. |
 | Visual controls | Implemented for step patterns, curves and scopes. Optional ADSR/mixer visual editors remain future work. |
-| App shell | Added: Squigs app/icon packaging, macOS full-size content with native window buttons, centered logo/project title and dirty indicator, collapsible Modules/Library/Projects/Settings sidebar, responsive toolbar placement. |
+| App shell | Added: Squigs app/icon packaging, macOS full-size content with native window buttons, centered logo/project title and dirty indicator, one collapsible left panel with Modules, Library, Projects and Settings, responsive toolbar placement. |
 
 ## Next architectural increments
 
 1. Add backward-compatible module presentation state: parameter visibility and offsets, with collapsed/expanded views that leave parameter IDs and sound unchanged.
 2. Define explicit drawing activation and reusable scalar control behavior without changing decorative shapes implicitly.
 3. Add composite definitions with stable internal IDs, named ports and mapped macro parameters; preserve them through history, copy/paste and serialization.
-4. Build reusable instrument recipes and nested modules on that foundation, then add bundled musical signals and alias suggestions.
+4. Build reusable instrument recipes on that foundation, then add bundled musical signals and alias suggestions.
 
 The app-shell update did not change the DSP graph or project schema; the user-facing macOS bundle is `Squigs.app`. The crate, bundle identifier and file extension were renamed to Squigs in 0.11.0 (see below).
 

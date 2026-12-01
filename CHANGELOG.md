@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
 - **One left menu:** Modules, Library and Projects are tabs of one panel with compact rows, groups that fold and a search for the examples. Click a module's row to place it; its help opens beside the menu.
 - **The Poly voice board** opens with its piano roll at full size.

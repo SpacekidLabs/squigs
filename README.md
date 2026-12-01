@@ -2,7 +2,7 @@
 
 **Draw a synthesizer.** Sketch boxes on a canvas, name them, connect them with cables, and hear the drawing. Squigs is a native macOS app, written in Rust.
 
-![Squigs with a small patch: an oscillator into a filter into the speakers, with an LFO moving the filter](docs/images/squigs.png)
+![Squigs with its module menu and a small patch: an oscillator into a filter into the speakers, with an LFO moving the filter](docs/images/squigs.png)
 
 ## Install
 
@@ -28,6 +28,9 @@ For finished patches, open **Library → Examples** in the sidebar. **Modules** 
 
 - **Patch 84 modules.** Oscillators, filters, envelopes, effects, clocks and math. Any output can drive any input, at audio rate. See [Patching](docs/GUIDE.md#patching) and the [cheatsheet](CHEATSHEET.md).
 - **Make feedback loops.** Connect anything back to itself, with one-sample delays shown on the cable. See [Feedback](docs/GUIDE.md#feedback).
+- **Draw sounds.** A freehand line becomes a waveform, a motion, a filter, a distortion curve or a spectrum. See [Drawn lines as modules](docs/GUIDE.md#drawn-lines-as-modules).
+- **Build your own modules.** Frame some boxes, close the frame into one box, save it by name, or play it as up to eight voices. See [Frames](docs/GUIDE.md#frames).
+- **Play it.** MIDI notes and knobs, the computer keyboard, and stereo cables. See [MIDI](docs/GUIDE.md#midi).
 - **Draw sequences.** Step grids, a piano roll, curves and clock dividers. See [Sequencing](docs/GUIDE.md#sequencing-on-the-canvas) and [Keyboard, piano roll and stereo](docs/GUIDE.md#keyboard-piano-roll-and-stereo).
 - **Draw resonances.** Shape eight modes to turn noise or recordings into bells and imaginary materials. See [Drawable resonator bank](docs/GUIDE.md#drawable-resonator-bank).
 - **Use pictures and words as signals.** Images and text can make sound, and sound can change them. See [Pictures, words and feedback](docs/GUIDE.md#pictures-words-and-feedback).
@@ -35,7 +38,7 @@ For finished patches, open **Library → Examples** in the sidebar. **Modules** 
 - **Make it talk.** Text becomes speech with a macOS voice, with no cloud service. See [Files and local speech](docs/GUIDE.md#files-and-local-speech).
 - **Record.** The Record button saves the live sketch as a stereo WAV.
 
-Squigs is experimental. It doesn't decode video or MIDI files, take microphone input, host plugins, or nest patches inside modules.
+Squigs is experimental. It doesn't decode video or MIDI files, take microphone input, or host plugins.
 
 ## Build from source
 
