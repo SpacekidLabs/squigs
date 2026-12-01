@@ -16,7 +16,7 @@ use eframe::egui::{
 };
 use squigs::{
     audio::Audio,
-    catalog,
+    catalog::{self, module_size},
     graph::Graph,
     model::{
         Drawing, Element, Endpoint, Id, Mapping, Point, Project, Timing, CONTROL, INK, LILAC, MINT,
@@ -5463,27 +5463,6 @@ fn parameter_fraction(kind: Kind, param: Param, value: f32) -> f32 {
     ((parameter_coordinate(kind, param, value.clamp(*range.start(), *range.end())) - min)
         / (max - min))
         .clamp(0.0, 1.0)
-}
-fn module_size(kind: Kind) -> [f32; 2] {
-    match kind {
-        Kind::Modal => [440.0, 250.0],
-        Kind::Sampler | Kind::Granular => [300.0, 190.0],
-        Kind::Keyboard => [490.0, 210.0],
-        Kind::PianoRoll => [650.0, 500.0],
-        Kind::Dc => [160.0, 180.0],
-        Kind::Pan => [290.0, 130.0],
-        Kind::Adsr => [340.0, 170.0],
-        Kind::Mix => [280.0, 190.0],
-        Kind::Tts => [250.0, 120.0],
-        Kind::Picture => [330.0, 300.0],
-        Kind::TextFx => [350.0, 230.0],
-        Kind::TextFile => [280.0, 180.0],
-        Kind::Steps => [360.0, 170.0],
-        Kind::Curve => [300.0, 150.0],
-        Kind::Scope => [280.0, 140.0],
-        Kind::Clock | Kind::Divider | Kind::Multiplier | Kind::Swing => [150.0, 96.0],
-        _ => [144.0, 64.0],
-    }
 }
 fn pattern_range(mode: squigs::sequence::ValueMode) -> (f32, f32) {
     match mode {

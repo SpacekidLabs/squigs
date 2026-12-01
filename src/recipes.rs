@@ -337,6 +337,8 @@ pub fn assemble(blocks: &[Block<'_>], wires: &[Wire]) -> Project {
 
 fn size(text: &str) -> Point {
     match text.lines().next().unwrap_or("") {
+        "KEYBOARD" => crate::catalog::module_size(crate::parser::Kind::Keyboard),
+        "PIANO ROLL" => crate::catalog::module_size(crate::parser::Kind::PianoRoll),
         "STEPS" => [360.0, 170.0],
         "CURVE" => [300.0, 150.0],
         "ADSR" => [230.0, 130.0],

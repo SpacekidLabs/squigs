@@ -550,6 +550,61 @@ fn sides() -> Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ports outside their box or on top of one another can't be read or patched.
+    #[test]
+    fn every_port_is_on_its_box_and_apart_from_the_others() {
+        let mut boards: Vec<(String, Project)> = BOARDS
+            .iter()
+            .map(|(title, build)| (title.to_string(), build()))
+            .collect();
+        boards.push(("Poly keyboard".into(), poly_keyboard()));
+        for (title, _) in crate::catalog::RECIPES {
+            boards.push((title.to_string(), crate::recipes::build(title).unwrap()));
+        }
+        let mut wrong = vec![];
+        for (title, p) in &boards {
+            for e in &p.elements {
+                let (Some(module), Some((at, size))) = (e.module(), e.frame()) else {
+                    continue;
+                };
+                if p.hidden_by(e.id).is_some() {
+                    continue;
+                }
+                let ports: Vec<_> = module
+                    .outputs()
+                    .iter()
+                    .filter_map(|o| Some((*o, p.output_position(e.id, *o)?)))
+                    .collect();
+                for (i, (output, [x, y])) in ports.iter().enumerate() {
+                    if *x < at[0]
+                        || *x > at[0] + size[0] + 0.1
+                        || *y < at[1]
+                        || *y > at[1] + size[1]
+                    {
+                        wrong.push(format!(
+                            "{title}: {:?} {output:?} is off its box",
+                            module.kind
+                        ));
+                    }
+                    for (other, q) in &ports[..i] {
+                        if (x - q[0]).hypot(y - q[1]) < 12.0 {
+                            wrong.push(format!(
+                                "{title}: {:?} {output:?} is on {other:?}",
+                                module.kind
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} wrong, like {:#?}",
+            wrong.len(),
+            &wrong[..wrong.len().min(12)]
+        );
+    }
     use crate::{audio::Engine, graph::Graph, project};
 
     fn board(title: &str) -> (Project, Graph) {

@@ -735,6 +735,29 @@ pub fn markdown() -> String {
     out
 }
 
+/// The box a module needs for what is drawn in it.
+pub fn module_size(kind: Kind) -> [f32; 2] {
+    match kind {
+        Kind::Modal => [440.0, 250.0],
+        Kind::Sampler | Kind::Granular => [300.0, 190.0],
+        Kind::Keyboard => [490.0, 210.0],
+        Kind::PianoRoll => [650.0, 500.0],
+        Kind::Dc => [160.0, 180.0],
+        Kind::Pan => [290.0, 130.0],
+        Kind::Adsr => [340.0, 170.0],
+        Kind::Mix => [280.0, 190.0],
+        Kind::Tts => [250.0, 120.0],
+        Kind::Picture => [330.0, 300.0],
+        Kind::TextFx => [350.0, 230.0],
+        Kind::TextFile => [280.0, 180.0],
+        Kind::Steps => [360.0, 170.0],
+        Kind::Curve => [300.0, 150.0],
+        Kind::Scope => [280.0, 140.0],
+        Kind::Clock | Kind::Divider | Kind::Multiplier | Kind::Swing => [150.0, 96.0],
+        _ => [144.0, 64.0],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
