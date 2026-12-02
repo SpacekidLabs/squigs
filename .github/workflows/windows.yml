@@ -1,0 +1,63 @@
+name: Windows
+
+# Builds the Windows (x64) app.
+# The zip is kept as a download on the run's page (Actions → Windows → the run → Artifacts),
+# for testing on Windows before it goes on a release. Unsigned: no code-signing certificate.
+
+on:
+  push:
+    branches: ["main", "windows-build"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLUGINVAL_VERSION: v1.0.4
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.1
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build the app
+        run: cargo build --release --locked
+
+      - name: Make the zip
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          NAME="Squigs-$VERSION-windows-x64"
+          mkdir -p "target/zip/$NAME"
+          cp target/release/squigs.exe "target/zip/$NAME/Squigs.exe"
+          cat > "target/zip/$NAME/INSTALL.txt" <<'EOF'
+          Squigs for Windows (64-bit) - SpaceKidLabs
+
+          Unzip the folder anywhere (for example Documents) and double-click Squigs.exe to start it.
+          If Windows SmartScreen says "Windows protected your PC", press "More info", then "Run anyway".
+
+          The app is not code-signed. If Windows blocks the zip, right-click it,
+          choose Properties, tick "Unblock" and press OK before unzipping.
+          EOF
+          sed -i 's/$/\r/' "target/zip/$NAME/INSTALL.txt"
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: target/zip/${{ env.NAME }}
+          if-no-files-found: error
