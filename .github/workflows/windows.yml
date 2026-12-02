@@ -34,8 +34,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.96.1
       - uses: Swatinem/rust-cache@v2
 
+      # Doesn't block the tester zip; a failure's output goes on the run's summary page (public, unlike the log).
       - name: Test
-        run: cargo test --locked
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          cargo test --locked 2>&1 | tee "$RUNNER_TEMP/test.log" || {
+            { echo '### Tests failed on Windows'; echo '```'; grep -E -A12 'panicked|^failures:|FAILED|error[[:]' "$RUNNER_TEMP/test.log" | head -150; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
 
       - name: Build the app
         run: cargo build --release --locked
