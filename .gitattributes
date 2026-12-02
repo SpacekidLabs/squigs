@@ -1,0 +1,2 @@
+# Saved sketches compare byte for byte in tests: keep LF on every platform (Windows checkouts default to CRLF).
+*.squigs text eol=lf
