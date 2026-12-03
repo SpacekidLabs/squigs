@@ -4,6 +4,8 @@
 
 ![Squigs with its module menu and a small patch: an oscillator into a filter into the speakers, with an LFO moving the filter](docs/images/squigs.png)
 
+Watch and listen: [a synth drawn from scratch in Squigs, then five boards](https://www.youtube.com/watch?v=Cp6dlGDKMks).
+
 ## Install
 
 1. Download the latest `Squigs-…-universal.dmg` from [Releases](https://github.com/SpacekidLabs/squigs/releases). It runs on Apple Silicon and Intel Macs with macOS 11 or later.
