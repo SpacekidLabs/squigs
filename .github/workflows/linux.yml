@@ -1,0 +1,92 @@
+name: Linux
+
+# Builds the Linux (x86_64) Squigs app.
+# The archive is kept as a download on the run's page (Actions → Linux → the run → Artifacts).
+# Pushes to main and linux-build also put it on the "linux-test" pre-release, whose download link works
+# without a GitHub account (for testers on spacekidlabs.com/beta?os=linux).
+# Built on Ubuntu 22.04 so it runs on distros with glibc 2.35 or newer.
+
+on:
+  push:
+    branches: ["main", "linux-build"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write # the "linux-test" pre-release
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libjack-jackd2-dev libgl-dev libx11-dev libx11-xcb-dev libxcb1-dev \
+            libxcb-dri2-0-dev libxcb-icccm4-dev libxcursor-dev libxkbcommon-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev libgtk-3-dev xvfb
+
+      - uses: dtolnay/rust-toolchain@1.96.1
+      - uses: Swatinem/rust-cache@v2
+
+      # Doesn't block the tester archive; a failure's output goes on the run's summary page.
+      - name: Test
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xvfb-run -a cargo test --locked 2>&1 | tee "$RUNNER_TEMP/test.log" || {
+            { echo '### Tests failed on Linux'; echo '```'; grep -E -A12 'panicked|^failures:|FAILED|error\[' "$RUNNER_TEMP/test.log" | head -150; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+
+      - name: Build the app
+        run: cargo build --release --locked
+
+      - name: Make the archive
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          NAME="Squigs-$VERSION-linux-x64"
+          mkdir -p "target/pkg/$NAME"
+          cp target/release/squigs "target/pkg/$NAME/Squigs"
+          cat > "target/pkg/$NAME/INSTALL.txt" <<'EOF'
+          Squigs for Linux (x86_64) - SpaceKidLabs
+
+          Unpack the folder anywhere (for example ~/Applications) and start Squigs:
+
+            ./Squigs
+
+          or double-click it in your file manager. Sound goes through ALSA, so PipeWire and
+          PulseAudio work through their ALSA layer.
+
+          Needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later), X11 or XWayland.
+
+          Speech modules don't speak on Linux yet.
+          EOF
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
+          # No version in the archive's name, so links to it (spacekidlabs.com/beta) survive a version bump.
+          (cd target/pkg && tar -czf "Squigs-linux-x64.tar.gz" "$NAME")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: target/pkg/${{ env.NAME }}
+          if-no-files-found: error
+
+      - name: Put the archive on the linux-test pre-release
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/linux-build'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: linux-test
+          name: Linux test build
+          prerelease: true
+          body: "Untested Linux (x86_64) build for testers, rebuilt on every change. Not a release yet. Unpack it and follow INSTALL.txt."
+          files: target/pkg/Squigs-linux-x64.tar.gz
+          fail_on_unmatched_files: true
