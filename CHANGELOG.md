@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0 (not released yet)
+
+- **One top bar.** Drawing tools and the ink sit in one pill in the middle of the title bar; play, record, restart, time and a level meter sit on the right. The sketch's name and whether it's saved sit on the left.
+- **Mac-style left menu.** A rail with Modules, Library and Projects; pinned modules on top (right-click a module to pin or unpin it), one category open at a time, and a list of categories with counts.
+- **Thin parameter lines.** Each parameter is a label, its value and a thin line that fills to the value, green when something is wired into it.
+- **New app icon** (the name, handwritten) and an **About Squigs** sheet: click the S in the title bar, or Settings ▸ Help ▸ About Squigs.
+- The interface text is set in Inter.
+
 ## 0.11.0
 
 - **One left menu:** Modules, Library and Projects are tabs of one panel with compact rows, groups that fold and a search for the examples. Click a module's row to place it; its help opens beside the menu.
