@@ -65,52 +65,65 @@ impl Editor {
         };
         let name = text.lines().next().unwrap_or("").trim().to_uppercase();
         let value = value.clamp(0., 1.);
+        let line = Stroke::new(1.8 * self.zoom.sqrt(), color(MINT));
         if name == "TOGGLE" {
-            p.rect_filled(
-                r.shrink(12. * self.zoom),
-                8.,
-                if value >= 0.5 {
-                    color(MINT)
-                } else {
-                    MUTED.gamma_multiply(0.3)
-                },
+            let pill = r.shrink(12. * self.zoom);
+            let round = pill.height().min(pill.width()) * 0.5;
+            p.rect_stroke(
+                pill,
+                round,
+                Stroke::new(1.2, if value >= 0.5 { color(MINT) } else { ink::GRID }),
+                StrokeKind::Inside,
             );
+            if value >= 0.5 {
+                p.rect_filled(
+                    pill.shrink(4. * self.zoom),
+                    round,
+                    color(MINT).gamma_multiply(0.85),
+                );
+            }
             p.text(
                 r.center(),
                 Align2::CENTER_CENTER,
                 if value >= 0.5 { "ON" } else { "OFF" },
-                FontId::proportional(18. * self.zoom),
-                Color32::WHITE,
+                FontId::proportional(15. * self.zoom),
+                if value >= 0.5 { BG } else { MUTED },
             );
         } else if name == "FADER" || name == "SLIDER" {
             let x = r.center().x;
-            p.line_segment(
-                [Pos2::new(x, r.top()), Pos2::new(x, r.bottom())],
-                Stroke::new(3. * self.zoom, MUTED),
+            ink::dotted(
+                p,
+                Pos2::new(x, r.top()),
+                Pos2::new(x, r.bottom()),
+                self.zoom,
             );
-            p.rect_filled(
-                Rect::from_center_size(
-                    Pos2::new(x, r.bottom() - value * r.height()),
-                    Vec2::new(34., 10.) * self.zoom,
-                ),
-                3.,
-                color(PARAMETER),
-            );
+            let y = r.bottom() - value * r.height();
+            p.line_segment([Pos2::new(x, r.bottom()), Pos2::new(x, y)], line);
+            p.circle_filled(Pos2::new(x, y), 6. * self.zoom, color(MINT));
         } else {
+            // A knob: a dotted ring, a mint arc up to the value and a short needle.
             let radius = r.width().min(r.height()) * 0.36;
-            p.circle_stroke(r.center(), radius, Stroke::new(3. * self.zoom, MUTED));
-            let angle = std::f32::consts::PI * (0.75 + value * 1.5);
+            let angle = |v: f32| std::f32::consts::PI * (0.75 + v * 1.5);
+            let arc = |to: f32| -> Vec<Pos2> {
+                (0..=48)
+                    .map(|i| r.center() + Vec2::angled(angle(to * i as f32 / 48.)) * radius)
+                    .collect()
+            };
+            p.add(egui::Shape::line(arc(1.), Stroke::new(1., ink::GRID)));
+            p.add(egui::Shape::line(arc(value), line));
+            let tip = r.center() + Vec2::angled(angle(value)) * radius;
             p.line_segment(
-                [r.center(), r.center() + Vec2::angled(angle) * radius],
-                Stroke::new(3. * self.zoom, color(PARAMETER)),
+                [r.center() + Vec2::angled(angle(value)) * radius * 0.45, tip],
+                Stroke::new(1.4, color(INK)),
             );
+            p.circle_filled(tip, 4. * self.zoom, color(MINT));
         }
         p.text(
             r.center_bottom() + Vec2::new(0., 5. * self.zoom),
             Align2::CENTER_TOP,
             format!("{value:.3}"),
             FontId::proportional(10. * self.zoom),
-            Color32::WHITE,
+            color(INK),
         );
     }
     fn step_plus(&self, id: Id) -> Option<Pos2> {
@@ -129,32 +142,21 @@ impl Editor {
         let Some(m) = e.module().filter(|m| m.kind == Kind::Steps) else {
             return;
         };
+        let len = m.length.round().clamp(1., 32.) as usize;
+        let now = self
+            .playing
+            .then(|| self.audio.as_ref().and_then(|a| a.monitor(e.id)))
+            .flatten()
+            .map(|m| ((m.value(Output::Phase) * len as f32).floor() as usize).min(len - 1));
         for (row, cells) in m.step_rows.iter().enumerate() {
             let r = self.row_rect(e.id, row).unwrap();
-            let len = m.length.round().clamp(1., 32.) as usize;
             for (i, on) in cells.iter().take(len).enumerate() {
                 let cell = Rect::from_min_size(
                     r.min + Vec2::new(r.width() * i as f32 / len as f32, 0.),
                     Vec2::new(r.width() / len as f32, r.height()),
                 )
                 .shrink(2.0);
-                p.rect_filled(
-                    cell,
-                    2.,
-                    if *on {
-                        color(MINT).gamma_multiply(0.75)
-                    } else {
-                        Color32::from_rgb(30, 34, 40)
-                    },
-                );
-                p.rect_stroke(cell, 2., Stroke::new(1., MUTED), StrokeKind::Inside);
-                p.text(
-                    cell.center(),
-                    Align2::CENTER_CENTER,
-                    (i + 1).to_string(),
-                    FontId::proportional(11.0 * self.zoom),
-                    color(INK),
-                );
+                ink::cell(p, cell, *on, now == Some(i), i + 1, self.zoom);
             }
         }
         if m.step_rows.len() < 7 {
@@ -162,8 +164,8 @@ impl Editor {
                 self.step_plus(e.id).unwrap(),
                 Align2::CENTER_CENTER,
                 "+",
-                FontId::proportional(23. * self.zoom),
-                Color32::WHITE,
+                FontId::proportional(20. * self.zoom),
+                MUTED,
             );
         }
     }

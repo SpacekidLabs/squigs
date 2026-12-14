@@ -386,24 +386,25 @@ impl Editor {
                 let active = monitor.as_ref().is_some_and(|m| {
                     m.value(Output::Gate) > 0. && m.value(Output::Raw).round() as u8 == note
                 });
-                p.rect_filled(
-                    key,
-                    2.,
-                    if active {
-                        color(PARAMETER)
-                    } else if black(note) {
-                        Color32::from_rgb(26, 29, 33)
-                    } else {
-                        color(INK)
-                    },
-                );
+                // Outlined white keys, solid black keys, the played key in lilac.
+                if black(note) {
+                    p.rect_filled(key, 2., if active { ACCENT } else { color(INK) });
+                } else {
+                    p.rect_filled(key.shrink(0.5), 3., if active { ACCENT } else { BG });
+                    p.rect_stroke(
+                        key.shrink(0.5),
+                        3.,
+                        Stroke::new(1.1, color(INK)),
+                        StrokeKind::Inside,
+                    );
+                }
                 if note % 12 == 0 {
                     p.text(
                         key.center_bottom() - Vec2::new(0., 5. * self.zoom),
                         Align2::CENTER_BOTTOM,
                         squigs::sequence::note_name(note as f32),
                         FontId::proportional(9. * self.zoom),
-                        BG,
+                        if active { BG } else { MUTED },
                     );
                 }
             }
@@ -412,13 +413,17 @@ impl Editor {
                 Align2::CENTER_TOP,
                 "Play · click keys or select + A W S E D F T G Y H U J K",
                 FontId::proportional(9. * self.zoom),
-                MUTED,
+                ink::FAINT,
             );
         } else if m.kind == Kind::PianoRoll {
             if let Some(buttons) = self.transpose_buttons(e.id) {
                 for (rect, _, label) in buttons {
-                    p.rect_filled(rect, 4., CHROME);
-                    p.rect_stroke(rect, 4., Stroke::new(1., BORDER), StrokeKind::Inside);
+                    p.rect_stroke(
+                        rect,
+                        rect.height() * 0.5,
+                        Stroke::new(1., ink::GRID),
+                        StrokeKind::Inside,
+                    );
                     p.text(
                         rect.center(),
                         Align2::CENTER_CENTER,
@@ -432,7 +437,7 @@ impl Editor {
                     Align2::LEFT_CENTER,
                     format!("Transpose {:+.0} st", m.semitones),
                     FontId::proportional(11. * self.zoom),
-                    color(MINT),
+                    MUTED,
                 );
             }
             let len = m.length.round().clamp(1., 32.) as usize;
@@ -443,15 +448,9 @@ impl Editor {
                     Pos2::new(r.left(), y),
                     Vec2::new(r.width(), r.height() / 24.),
                 );
-                p.rect_filled(
-                    cell,
-                    0.,
-                    if black(root + row) {
-                        Color32::from_rgb(22, 25, 29)
-                    } else {
-                        Color32::from_rgb(34, 38, 42)
-                    },
-                );
+                if black(root + row) {
+                    p.rect_filled(cell, 0., Color32::from_rgb(24, 25, 29));
+                }
                 if (root + row).is_multiple_of(12) {
                     p.text(
                         cell.left_center() + Vec2::new(2., 0.),
@@ -464,21 +463,21 @@ impl Editor {
             }
             for step in 0..=len {
                 let x = r.left() + r.width() * step as f32 / len as f32;
-                p.line_segment(
-                    [Pos2::new(x, r.top()), Pos2::new(x, r.bottom())],
-                    Stroke::new(
-                        if step % 4 == 0 { 1.2 } else { 0.5 },
-                        MUTED.gamma_multiply(0.35),
-                    ),
-                );
+                let (a, b) = (Pos2::new(x, r.top()), Pos2::new(x, r.bottom()));
+                if step % 4 == 0 {
+                    p.line_segment([a, b], Stroke::new(1., ink::GRID));
+                } else {
+                    ink::dotted(&p, a, b, self.zoom);
+                }
             }
             let grid = p.with_clip_rect(r);
             for n in &m.roll.notes {
                 if let Some(rect) = self.note_rect(e.id, n) {
-                    grid.rect_filled(rect, 2., color(MINT).gamma_multiply(0.4 + 0.6 * n.velocity));
-                    grid.line_segment(
-                        [rect.right_top(), rect.right_bottom()],
-                        Stroke::new(2. * self.zoom, color(PARAMETER)),
+                    let rect = rect.shrink2(Vec2::new(1. * self.zoom, 0.));
+                    grid.rect_filled(
+                        rect,
+                        rect.height() * 0.4,
+                        color(MINT).gamma_multiply(0.45 + 0.55 * n.velocity),
                     );
                 }
             }
@@ -487,34 +486,57 @@ impl Editor {
                     let x = r.left() + m.value(Output::Phase) * r.width();
                     grid.line_segment(
                         [Pos2::new(x, r.top()), Pos2::new(x, r.bottom())],
-                        Stroke::new(1.5, color(LILAC)),
+                        Stroke::new(1.5, ACCENT),
                     );
                 }
             }
-            p.text(r.center_bottom()+Vec2::new(0.,8.*self.zoom),Align2::CENTER_TOP,"Click to add · drag to move · right edge: length · Shift-drag: velocity · Double-click / Option-click: erase",FontId::proportional(9.*self.zoom),MUTED);
+            p.text(r.center_bottom()+Vec2::new(0.,8.*self.zoom),Align2::CENTER_TOP,"Click to add · drag to move · right edge: length · Shift-drag: velocity · Double-click / Option-click: erase",FontId::proportional(9.*self.zoom),ink::FAINT);
         } else if m.kind == Kind::Pan {
-            let y = r.center().y;
+            // A thin line from the centre to a lilac dot, the value under the middle.
+            let y = r.center().y - 4. * self.zoom;
             p.line_segment(
                 [Pos2::new(r.left(), y), Pos2::new(r.right(), y)],
-                Stroke::new(2., MUTED),
+                Stroke::new(1.4, ink::GRID),
             );
             p.line_segment(
                 [
-                    r.center() - Vec2::new(0., 7. * self.zoom),
-                    r.center() + Vec2::new(0., 7. * self.zoom),
+                    Pos2::new(r.center().x, y - 6. * self.zoom),
+                    Pos2::new(r.center().x, y + 6. * self.zoom),
                 ],
-                Stroke::new(1., color(INK)),
+                Stroke::new(1., ink::FAINT),
             );
             let x = r.left() + (m.pan.clamp(-1., 1.) + 1.) * 0.5 * r.width();
-            p.circle_filled(Pos2::new(x, y), 6. * self.zoom, color(PARAMETER));
-            p.text(
-                r.center_bottom(),
-                Align2::CENTER_BOTTOM,
-                format!(
-                    "L                 {}                 R",
-                    Param::Pan.format_value(&m)
+            p.line_segment(
+                [Pos2::new(r.center().x, y), Pos2::new(x, y)],
+                Stroke::new(2. * self.zoom.sqrt(), ACCENT),
+            );
+            p.circle_filled(Pos2::new(x, y), 6. * self.zoom, ACCENT);
+            let below = r.bottom() - 1. * self.zoom;
+            for (at, align, text) in [
+                (
+                    Pos2::new(r.left(), below),
+                    Align2::LEFT_BOTTOM,
+                    "L".to_owned(),
                 ),
-                FontId::proportional(10. * self.zoom),
+                (
+                    Pos2::new(r.right(), below),
+                    Align2::RIGHT_BOTTOM,
+                    "R".to_owned(),
+                ),
+            ] {
+                p.text(
+                    at,
+                    align,
+                    text,
+                    FontId::proportional(10. * self.zoom),
+                    MUTED,
+                );
+            }
+            p.text(
+                Pos2::new(r.center().x, below),
+                Align2::CENTER_BOTTOM,
+                Param::Pan.format_value(&m),
+                FontId::proportional(11. * self.zoom),
                 color(INK),
             );
         }

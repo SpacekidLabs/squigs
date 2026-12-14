@@ -1,6 +1,7 @@
 mod autosave;
 mod controls;
 mod frames;
+mod ink;
 mod instruments;
 mod lesson;
 mod library;
@@ -985,6 +986,7 @@ impl Editor {
                 }
             }
             squigs::media::Content::Audio { .. } => {
+                ink::dotted(&p, area.left_center(), area.right_center(), self.zoom);
                 for (i, [lo, hi]) in data.waveform.iter().enumerate() {
                     let x =
                         area.left() + area.width() * i as f32 / data.waveform.len().max(1) as f32;
@@ -1001,7 +1003,7 @@ impl Editor {
                         area.left() + area.width() * monitor.value(Output::Phase).clamp(0.0, 1.0);
                     p.line_segment(
                         [Pos2::new(x, area.top()), Pos2::new(x, area.bottom())],
-                        Stroke::new(1.0, color(PARAMETER)),
+                        Stroke::new(1.6, ACCENT),
                     );
                 }
             }
@@ -2282,7 +2284,16 @@ impl Editor {
                     for &output in node.module.outputs() {
                         if let Some(at) = self.project.output_position(e.id, output) {
                             let at = self.screen(at);
-                            p.circle_filled(at, 4.0 * self.zoom.sqrt(), color(INK));
+                            // Ink ports: a ring on the edge, the name muted beside it.
+                            // Piano roll's 32 voice ports are smaller and quieter.
+                            let voice = output.voice().is_some();
+                            let ring = if voice { 3.0 } else { 4.0 } * self.zoom.sqrt();
+                            p.circle_filled(at, ring, BG);
+                            p.circle_stroke(
+                                at,
+                                ring,
+                                Stroke::new(1.4, if voice { MUTED } else { color(INK) }),
+                            );
                             if kind.outputs().len() > 1 {
                                 p.text(
                                     at - Vec2::new(8.0, 0.0) * self.zoom,
@@ -2295,8 +2306,10 @@ impl Editor {
                                     } else {
                                         kind.output_label(output)
                                     },
-                                    FontId::proportional(11.0 * self.zoom),
-                                    color(MINT),
+                                    FontId::proportional(
+                                        if voice { 9.5 } else { 10.5 } * self.zoom,
+                                    ),
+                                    if voice { ink::FAINT } else { MUTED },
                                 );
                             }
                         }
@@ -2477,14 +2490,15 @@ impl Editor {
         for &output in node.module.outputs() {
             if let Some(at) = self.project.output_position(e.id, output) {
                 let at = self.screen(at);
-                p.circle_filled(at, 4.0 * self.zoom.sqrt(), color(INK));
+                p.circle_filled(at, 4.0 * self.zoom.sqrt(), BG);
+                p.circle_stroke(at, 4.0 * self.zoom.sqrt(), Stroke::new(1.4, color(INK)));
                 if node.module.outputs().len() > 1 {
                     p.text(
                         at + Vec2::new(8.0, 0.0) * self.zoom,
                         Align2::LEFT_CENTER,
                         node.module.kind.output_label(output),
-                        FontId::proportional(11.0 * self.zoom),
-                        color(MINT),
+                        FontId::proportional(10.5 * self.zoom),
+                        MUTED,
                     );
                 }
             }
@@ -3899,9 +3913,11 @@ impl Editor {
             return None;
         }
         let r = self.bounds(e)?;
+        // ADSR keeps two lines under the shape for its four values.
+        let bottom = if m.kind == Kind::Adsr { 34.0 } else { 23.0 };
         Some(Rect::from_min_max(
             r.min + Vec2::new(12.0, 32.0) * self.zoom,
-            r.max - Vec2::new(12.0, 23.0) * self.zoom,
+            r.max - Vec2::new(12.0, bottom) * self.zoom,
         ))
     }
     fn envelope_handles(&self, r: Rect, m: &parser::Module) -> [(Param, Pos2); 4] {
@@ -4051,6 +4067,7 @@ impl Editor {
             return;
         }
         if m.kind == Kind::Mix {
+            // Four thin faders: a dotted track, a tick at 1.0, a mint stem from 0 to the level.
             for (i, param) in [Param::LevelA, Param::LevelB, Param::LevelC, Param::LevelD]
                 .into_iter()
                 .enumerate()
@@ -4058,27 +4075,25 @@ impl Editor {
                 let x = r.left() + r.width() * (i as f32 + 0.5) / 4.0;
                 let value = param.value(&m);
                 let y = r.bottom() - (value.clamp(-2.0, 2.0) + 2.0) / 4.0 * r.height();
-                p.line_segment(
-                    [Pos2::new(x, r.top()), Pos2::new(x, r.bottom())],
-                    Stroke::new(1.0, MUTED),
+                ink::dotted(
+                    &p,
+                    Pos2::new(x, r.top()),
+                    Pos2::new(x, r.bottom()),
+                    self.zoom,
                 );
+                let unity = r.bottom() - r.height() * 0.75;
                 p.line_segment(
                     [
-                        Pos2::new(x - 6.0 * self.zoom, r.bottom() - r.height() * 0.75),
-                        Pos2::new(x + 6.0 * self.zoom, r.bottom() - r.height() * 0.75),
+                        Pos2::new(x - 5.0 * self.zoom, unity),
+                        Pos2::new(x + 5.0 * self.zoom, unity),
                     ],
-                    Stroke::new(1.0, color(INK)),
+                    Stroke::new(1.0, ink::FAINT),
                 );
                 p.line_segment(
                     [Pos2::new(x, r.center().y), Pos2::new(x, y)],
-                    Stroke::new(3.0 * self.zoom, color(PARAMETER)),
+                    Stroke::new(1.8 * self.zoom.sqrt(), color(MINT)),
                 );
-                rough_rect(
-                    &p,
-                    Rect::from_center_size(Pos2::new(x, y), Vec2::new(20.0, 7.0) * self.zoom),
-                    Stroke::new(1.4, color(INK)),
-                    i as u64,
-                );
+                p.circle_filled(Pos2::new(x, y), 4.5 * self.zoom, color(MINT));
                 p.text(
                     Pos2::new(x, r.bottom() + 6.0 * self.zoom),
                     Align2::CENTER_TOP,
@@ -4088,23 +4103,53 @@ impl Editor {
                 );
             }
         } else {
+            // The shape in mint with lilac handles; each stage's letter and value in its own
+            // column underneath, so they never run into each other.
+            ink::dotted_grid(&p, r, 4, 2, self.zoom);
+            p.line_segment(
+                [r.left_bottom(), r.right_bottom()],
+                Stroke::new(1.0, ink::GRID),
+            );
             let handles = self.envelope_handles(r, &m);
             let mut points = vec![r.left_bottom()];
             points.extend(handles.iter().map(|(_, point)| *point));
             p.add(egui::Shape::line(
                 points,
-                Stroke::new(1.7 * self.zoom, color(MINT)),
+                Stroke::new(1.9 * self.zoom.sqrt(), color(MINT)),
             ));
             for (i, (param, at)) in handles.into_iter().enumerate() {
-                p.circle_filled(at, 3.5 * self.zoom, color(PARAMETER));
+                if i < 3 {
+                    p.circle_filled(at, 4.0 * self.zoom, BG);
+                    p.circle_stroke(at, 4.0 * self.zoom, Stroke::new(1.8, ACCENT));
+                }
+                let x = r.left() + r.width() * i as f32 / 4.0;
                 p.text(
-                    Pos2::new(
-                        r.left() + r.width() * (i as f32 + 0.5) / 4.0,
-                        r.bottom() + 7.0 * self.zoom,
-                    ),
-                    Align2::CENTER_TOP,
-                    format!("{} {}", ["A", "D", "S", "R"][i], param.format_value(&m)),
-                    FontId::proportional(9.5 * self.zoom),
+                    Pos2::new(x, r.bottom() + 5.0 * self.zoom),
+                    Align2::LEFT_TOP,
+                    ["A", "D", "S", "R"][i],
+                    FontId::proportional(9.0 * self.zoom),
+                    MUTED,
+                );
+                // Shorten to fit the column: "150.0 ms" → "150 ms" → "150".
+                let font = FontId::proportional(10.5 * self.zoom);
+                let room = r.width() / 4.0 - 3.0 * self.zoom;
+                let full = param.format_value(&m).replace(".0 ", " ");
+                let short = full.split(' ').next().unwrap_or("").to_owned();
+                let text = if p
+                    .layout_no_wrap(full.clone(), font.clone(), color(INK))
+                    .size()
+                    .x
+                    <= room
+                {
+                    full
+                } else {
+                    short
+                };
+                p.text(
+                    Pos2::new(x, r.bottom() + 16.0 * self.zoom),
+                    Align2::LEFT_TOP,
+                    text,
+                    font,
                     color(INK),
                 );
             }
@@ -4133,6 +4178,16 @@ impl Editor {
             r.min + Vec2::new(12.0, 34.0) * self.zoom,
             r.max - Vec2::new(if m.kind == Kind::Scope { 12.0 } else { 58.0 }, 16.0) * self.zoom,
         ))
+    }
+    /// The part of a Steps pattern the values span: the bottom strip holds the note names.
+    fn step_values(&self, r: Rect) -> Rect {
+        Rect::from_min_max(
+            r.min,
+            Pos2::new(
+                r.right(),
+                (r.bottom() - 18.0 * self.zoom).max(r.top() + 4.0),
+            ),
+        )
     }
     fn gate_cell(r: Rect, count: usize, i: usize) -> Rect {
         Rect::from_min_size(
@@ -4208,82 +4263,46 @@ impl Editor {
             .unwrap_or(0.0);
         if m.kind == Kind::Steps && m.pattern.gate_grid {
             for i in 0..count {
-                let cell = Self::gate_cell(r, count, i);
-                p.rect_filled(
-                    cell,
-                    3.0,
-                    if m.pattern.enabled[i] {
-                        color(MINT).gamma_multiply(0.75)
-                    } else {
-                        Color32::from_rgb(30, 34, 40)
-                    },
-                );
-                p.rect_stroke(
-                    cell,
-                    3.0,
-                    Stroke::new(
-                        if self.playing && (phase * count as f32).floor() as usize == i {
-                            2.5
-                        } else {
-                            1.0
-                        },
-                        if self.playing && (phase * count as f32).floor() as usize == i {
-                            ACCENT
-                        } else {
-                            MUTED
-                        },
-                    ),
-                    egui::StrokeKind::Inside,
-                );
-                p.text(
-                    cell.center(),
-                    Align2::CENTER_CENTER,
-                    (i + 1).to_string(),
-                    FontId::proportional(11.0 * self.zoom),
-                    color(INK),
+                let now = self.playing && (phase * count as f32).floor() as usize == i;
+                ink::cell(
+                    p,
+                    Self::gate_cell(r, count, i),
+                    m.pattern.enabled[i],
+                    now,
+                    i + 1,
+                    self.zoom,
                 );
             }
         } else if m.kind == Kind::Steps {
+            // Lollipops: a stem from the baseline up to the value, the note under it.
+            let v = self.step_values(r);
+            let value_y = |value: f32| v.bottom() - (value - low) / (high - low) * v.height();
+            p.line_segment(
+                [v.left_bottom(), v.right_bottom()],
+                Stroke::new(1.0, ink::GRID),
+            );
+            let width = r.width() / count as f32;
+            let dot = (4.5 * self.zoom).min(width * 0.3).max(1.5);
             for i in 0..count {
-                let cell = Rect::from_min_max(
-                    Pos2::new(r.left() + r.width() * i as f32 / count as f32, r.top()),
-                    Pos2::new(
-                        r.left() + r.width() * (i + 1) as f32 / count as f32 - 2.0 * self.zoom,
-                        r.bottom(),
-                    ),
-                );
-                let active = self.playing && (phase * count as f32).floor() as usize == i;
-                p.rect_filled(
-                    cell,
-                    2.0,
-                    if active {
-                        Color32::from_rgb(39, 65, 62)
-                    } else {
-                        Color32::from_rgb(26, 28, 33)
-                    },
-                );
-                let value_y = y(m.pattern.values[i]).clamp(r.top(), r.bottom());
-                let tint = if m.pattern.enabled[i] {
-                    color(MINT)
+                let x = r.left() + width * (i as f32 + 0.5);
+                let now = self.playing && (phase * count as f32).floor() as usize == i;
+                let on = m.pattern.enabled[i];
+                if on {
+                    let tint = if now { ACCENT } else { color(MINT) };
+                    let top = Pos2::new(x, value_y(m.pattern.values[i]).clamp(v.top(), v.bottom()));
+                    p.line_segment(
+                        [Pos2::new(x, v.bottom()), top],
+                        Stroke::new(1.8 * self.zoom.sqrt(), tint),
+                    );
+                    p.circle_filled(top, dot, tint);
                 } else {
-                    MUTED.gamma_multiply(0.4)
-                };
-                p.rect_filled(
-                    Rect::from_min_max(
-                        Pos2::new(cell.left() + 2.0, value_y),
-                        Pos2::new(cell.right() - 2.0, r.bottom()),
-                    ),
-                    1.0,
-                    tint.gamma_multiply(0.5),
-                );
-                p.line_segment(
-                    [
-                        Pos2::new(cell.left(), value_y),
-                        Pos2::new(cell.right(), value_y),
-                    ],
-                    Stroke::new(1.4, tint),
-                );
-                let label = if !m.pattern.enabled[i] {
+                    p.circle_stroke(
+                        Pos2::new(x, v.bottom()),
+                        dot * 0.7,
+                        Stroke::new(1.0, ink::FAINT),
+                    );
+                }
+                let label = if !on {
                     "—".into()
                 } else if m.pattern.mode == squigs::sequence::ValueMode::Notes {
                     squigs::sequence::note_name(m.pattern.values[i])
@@ -4291,15 +4310,21 @@ impl Editor {
                     format!("{:.1}", m.pattern.values[i])
                 };
                 p.text(
-                    cell.center_bottom() - Vec2::new(0.0, 2.0),
+                    Pos2::new(x, r.bottom()),
                     Align2::CENTER_BOTTOM,
                     label,
                     FontId::proportional((10.0 * self.zoom).max(5.0)),
-                    color(INK),
+                    if now {
+                        ACCENT
+                    } else if on {
+                        color(INK)
+                    } else {
+                        ink::FAINT
+                    },
                 );
             }
         } else {
-            p.rect_filled(r, 2.0, Color32::from_rgb(24, 27, 30));
+            ink::dotted_grid(p, r, 8, 4, self.zoom);
             let points = (0..=count)
                 .map(|i| {
                     Pos2::new(
@@ -4308,12 +4333,26 @@ impl Editor {
                     )
                 })
                 .collect();
-            p.add(egui::Shape::line(points, Stroke::new(1.7, color(MINT))));
+            p.add(egui::Shape::line(
+                points,
+                Stroke::new(1.9 * self.zoom.sqrt(), color(MINT)),
+            ));
             if self.playing {
                 let x = r.left() + phase * r.width();
-                p.line_segment(
-                    [Pos2::new(x, r.top()), Pos2::new(x, r.bottom())],
+                p.extend(egui::Shape::dashed_line(
+                    &[Pos2::new(x, r.top()), Pos2::new(x, r.bottom())],
                     Stroke::new(1.0, ACCENT),
+                    2.0 * self.zoom,
+                    3.0 * self.zoom,
+                ));
+                let at = phase * count as f32;
+                let i = (at.floor() as usize).min(count - 1);
+                let value = m.pattern.values[i]
+                    + (m.pattern.values[(i + 1) % count] - m.pattern.values[i]) * at.fract();
+                p.circle_filled(
+                    Pos2::new(x, y(value).clamp(r.top(), r.bottom())),
+                    4.5 * self.zoom,
+                    ACCENT,
                 );
             }
         }
@@ -4348,6 +4387,7 @@ impl Editor {
         let Some(r) = self.pattern_rect(id) else {
             return;
         };
+        let step_r = self.step_values(r);
         let fill = match &self.gesture {
             Some(Gesture::Pattern { fill, .. }) => *fill,
             _ => None,
@@ -4379,6 +4419,7 @@ impl Editor {
             squigs::sequence::write_pattern(text, &pattern, "GATES");
             return;
         }
+        let r = if m.kind == Kind::Steps { step_r } else { r };
         // Resample existing curves before drawing so untouched regions retain their shape.
         let count = if m.kind == Kind::Curve && count < 256 {
             let old = pattern.values;
@@ -5663,7 +5704,7 @@ fn paint_scope(p: &egui::Painter, r: Rect, monitor: &squigs::audio::Monitor) {
     let min = values.iter().copied().fold(0.0f32, f32::min);
     let max = values.iter().copied().fold(0.0f32, f32::max);
     let span = (max - min).max(0.01);
-    p.rect_filled(r, 3.0, Color32::from_rgb(20, 27, 28));
+    ink::dotted_grid(p, r, 6, 2, 1.0);
     let points = values
         .iter()
         .enumerate()
@@ -5674,7 +5715,7 @@ fn paint_scope(p: &egui::Painter, r: Rect, monitor: &squigs::audio::Monitor) {
             )
         })
         .collect();
-    p.add(egui::Shape::line(points, Stroke::new(1.3, color(MINT))));
+    p.add(egui::Shape::line(points, Stroke::new(1.7, color(MINT))));
     p.text(
         r.left_top() + Vec2::splat(3.0),
         Align2::LEFT_TOP,

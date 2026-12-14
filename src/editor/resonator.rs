@@ -132,9 +132,9 @@ impl Editor {
         p.text(
             r.left_top() - Vec2::new(0.0, 20.0) * self.zoom,
             Align2::LEFT_TOP,
-            "Drag: tuning + level  ·  Shift-drag: decay",
-            FontId::proportional(11.0 * self.zoom),
-            MUTED,
+            "Drag a peak: tuning + level  ·  Shift-drag: decay",
+            FontId::proportional(10.0 * self.zoom),
+            super::ink::FAINT,
         );
         for ratio in [0.25_f32, 1.0, 4.0, 16.0] {
             let x = Self::mode_point(
@@ -146,9 +146,11 @@ impl Editor {
                 },
             )
             .x;
-            p.line_segment(
-                [Pos2::new(x, r.top()), Pos2::new(x, r.bottom())],
-                Stroke::new(1.0, BORDER),
+            super::ink::dotted(
+                &p,
+                Pos2::new(x, r.top()),
+                Pos2::new(x, r.bottom()),
+                self.zoom,
             );
             p.text(
                 Pos2::new(x, r.bottom() + 7.0 * self.zoom),
@@ -158,7 +160,10 @@ impl Editor {
                 MUTED,
             );
         }
-        p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, MUTED));
+        p.line_segment(
+            [r.left_bottom(), r.right_bottom()],
+            Stroke::new(1.0, super::ink::GRID),
+        );
         let active = match self.gesture {
             Some(Gesture::Resonator { id, index, .. }) if id == e.id => Some(index),
             _ => self
@@ -171,19 +176,23 @@ impl Editor {
         for (i, mode) in m.modes.iter().enumerate() {
             let at = Self::mode_point(r, *mode);
             let ink = if active == Some(i) {
-                Color32::WHITE
+                ACCENT
             } else {
                 color(MINT)
             };
             p.line_segment(
                 [Pos2::new(at.x, r.bottom()), at],
-                Stroke::new(2.0 * self.zoom, ink),
+                Stroke::new(1.8 * self.zoom.sqrt(), ink),
             );
-            p.circle_filled(at, 4.0 * self.zoom, ink);
-            // Small blue tail encodes the individual decay multiplier.
+            p.circle_filled(
+                at,
+                if active == Some(i) { 5.5 } else { 4.5 } * self.zoom,
+                ink,
+            );
+            // A short tail encodes the mode's own decay multiplier.
             p.line_segment(
                 [at, at + Vec2::new(5.0 + 5.0 * mode.decay, 8.0) * self.zoom],
-                Stroke::new(1.0 * self.zoom, color(PARAMETER)),
+                Stroke::new(1.0 * self.zoom, ink.gamma_multiply(0.5)),
             );
         }
         let detail = if let Some(i) = active {
@@ -203,7 +212,7 @@ impl Editor {
             Align2::LEFT_TOP,
             detail,
             FontId::proportional(10.0 * self.zoom),
-            color(PARAMETER),
+            if active.is_some() { ACCENT } else { MUTED },
         );
     }
 }
