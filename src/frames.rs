@@ -222,7 +222,10 @@ impl Project {
             };
             // Parameters stand above their box.
             if let Some(m) = e.module() {
-                a[1] -= e.visible_parameters(m.kind).len() as f32 * 25.0;
+                let rows = e.visible_parameters(m.kind).len();
+                if rows > 0 {
+                    a[1] -= rows as f32 * 25.0 + crate::model::PARAMETER_GAP;
+                }
             }
             for axis in 0..2 {
                 low[axis] = low[axis].min(a[axis]);

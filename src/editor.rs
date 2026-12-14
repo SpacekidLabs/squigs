@@ -6339,7 +6339,8 @@ mod tests {
         let Drawing::Rectangle { position, .. } = e.project.element(id).unwrap().drawing else {
             panic!()
         };
-        assert_eq!(at[1] + size[1], position[1]);
+        // The last row stands just clear of the box.
+        assert_eq!(at[1] + size[1], position[1] - squigs::model::PARAMETER_GAP);
         e.toggle_parameter(id, Param::Resonance);
         e.toggle_parameter(id, Param::Resonance);
         assert_eq!(

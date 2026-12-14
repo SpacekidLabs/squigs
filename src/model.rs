@@ -8,6 +8,9 @@ pub const CONTROL: [u8; 3] = [90, 170, 102];
 pub const PARAMETER: [u8; 3] = [96, 166, 214];
 pub const MINT: [u8; 3] = [150, 208, 185];
 pub const LILAC: [u8; 3] = [181, 166, 229];
+/// Room between a module's box and the last parameter row above it, so the row's line
+/// never touches the box (the rows are 22 tall on a 25 pitch).
+pub const PARAMETER_GAP: f32 = 6.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Endpoint {
@@ -811,7 +814,8 @@ impl Project {
         Some((
             [
                 position[0] + size[0] / 2.0 - 84.0 + offset[0],
-                position[1] + 3.0 - (params.len() - index) as f32 * 25.0 + offset[1],
+                position[1] + 3.0 - PARAMETER_GAP - (params.len() - index) as f32 * 25.0
+                    + offset[1],
             ],
             [168.0, 22.0],
         ))
@@ -843,7 +847,8 @@ impl Project {
         Some((
             [
                 position[0] + size[0] / 2.0 - 84.0 + offset[0],
-                position[1] + 3.0 - (shown.len() + index + 1) as f32 * 25.0 + offset[1],
+                position[1] + 3.0 - PARAMETER_GAP - (shown.len() + index + 1) as f32 * 25.0
+                    + offset[1],
             ],
             [168.0, 22.0],
         ))

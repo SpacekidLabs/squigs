@@ -37,9 +37,12 @@ impl Editor {
                     self.chip_rect(e.id, param)
                 }
             })
-            .map(|r| r.top())
+            // A parameter row's text starts about 6 points below its rectangle's top.
+            .map(|r| r.top() + 6.0 * self.zoom)
             .fold(r.top(), f32::min);
-        Some(Pos2::new(r.center().x, top - 19.0 * self.zoom))
+        // The ring (radius 8) sits just above whatever comes first, a row or the box, with
+        // its click area (20 × 20) clear of the row below.
+        Some(Pos2::new(r.center().x, top - 17.0 * self.zoom))
     }
     pub(super) fn instrument_rect(&self, id: Id) -> Option<Rect> {
         let e = self.project.element(id)?;
