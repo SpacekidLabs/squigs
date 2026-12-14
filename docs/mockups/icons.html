@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<!-- Squigs app icon round (2026-12-14). Open icons.html#I1 … #I5. Each picture: the icon big, then at Dock sizes on a dark and a light desktop. -->
+<style>
+@font-face{font-family:SpaceMono;src:url(file:///Users/user/Documents/fax/assets/fonts/space-mono-latin-400-normal.ttf)}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1200px;height:800px;overflow:hidden;font:13px -apple-system,system-ui;background:#e9e7e1}
+.half{position:absolute;top:0;bottom:0}
+.lbl{position:absolute;font:12px -apple-system;letter-spacing:.04em}
+</style></head><body><div id="w"></div>
+<script>
+const V=location.hash.slice(1)||'I1';
+// One drawn stroke, shared by most options (1024 grid).
+const SQUIG='M236 612 C300 592 352 520 396 474 C432 438 462 452 474 504 C486 556 500 600 528 590 C566 576 574 380 620 356 C660 336 672 430 684 520 C696 610 704 668 742 664 C780 660 786 520 818 506 C846 494 866 560 900 598 C920 620 944 626 790 620';
+const SQUIG2='M236 612 C300 592 352 520 396 474 C432 438 462 452 474 504 C486 556 500 600 528 590 C566 576 574 380 620 356 C660 336 672 430 684 520 C696 610 704 668 742 664 C780 660 786 520 818 506 C846 494 866 560 900 598';
+const LISS='M56 32 C56 45 45 56 32 56'; // unused
+const tile=(fill,inner,extra='')=>`<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><defs>
+  <filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-opacity=".28"/></filter>${extra}</defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="${fill}" filter="url(#sh)"/>${inner}</svg>`;
+const mark=(x,y,s)=>`<image href="file:///Users/user/Documents/SpaceKidLabs/brand/mark.svg" x="${x}" y="${y}" width="${64*s}" height="${64*s}"/>`;
+function lissajous(){let d='';for(let i=0;i<=360;i++){const t=i/360*Math.PI*2;const x=32+24*Math.cos(t);const y=32+21.4*Math.sin(2*t+Math.PI/2)*-1+0;d+=(i?'L':'M')+x.toFixed(2)+' '+(32+(y-32)).toFixed(2);}return d+'Z';}
+const icons={
+ // I1: today's drawing, redrawn as one even stroke in the Big Sur shape, lilac dot
+ I1: tile('#121214',`<g transform="translate(-56 6)"><path d="${SQUIG2}" fill="none" stroke="#f4efe6" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/><circle cx="818" cy="506" r="30" fill="#b9acf2" stroke="#121214" stroke-width="14"/></g>`),
+ // I2: what the app does: a drawn box, a cable out, a wave
+ I2: tile('#121214',`<rect x="232" y="356" width="300" height="250" rx="34" fill="none" stroke="#f4efe6" stroke-width="30"/>
+   <path d="M300 470 C330 410 350 410 372 470 S418 530 444 470" fill="none" stroke="#f4efe6" stroke-width="24" stroke-linecap="round"/>
+   <path d="M532 481 C640 481 640 640 760 640" fill="none" stroke="#7bd88f" stroke-width="22" stroke-linecap="round" stroke-dasharray="1 44"/>
+   <circle cx="532" cy="481" r="22" fill="#f4efe6"/><circle cx="790" cy="640" r="30" fill="#b9acf2"/>`),
+ // I3: family tie: the squiggle in white, the SpaceKidLabs Lissajous in orange behind it
+ I3: tile('#121214',`<g transform="translate(-56 -30)"><path d="${SQUIG2}" fill="none" stroke="#f4efe6" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/></g>${mark(724,724,2.4)}`),
+ // I4: cream paper like the plugins, ink squiggle, orange dot
+ I4: tile('#f3eedc',`<g transform="translate(-56 6)"><path d="${SQUIG2}" fill="none" stroke="#17181c" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/><circle cx="818" cy="506" r="30" fill="#ffaa00" stroke="#f3eedc" stroke-width="14"/></g>`),
+ // I5: lilac glass
+ I5: tile('url(#g)',`<g transform="translate(-56 6)"><path d="${SQUIG2}" fill="none" stroke="#ffffff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/><circle cx="818" cy="506" r="30" fill="#ffffff" stroke="#6f5fc0" stroke-width="14"/></g>`,
+   `<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9acf2"/><stop offset="1" stop-color="#5a4aa8"/></linearGradient>`),
+};
+const svg=icons[V];
+const dock=(bg,fg)=>`<div style="display:flex;align-items:flex-end;gap:26px;padding:26px 30px;background:${bg};border-radius:22px">
+  ${[128,64,32,16].map(s=>`<div style="text-align:center"><div style="width:${s}px;height:${s}px">${svg}</div><div style="font-size:11px;color:${fg};margin-top:6px">${s}</div></div>`).join('')}</div>`;
+document.getElementById('w').innerHTML=`
+ <div class="half" style="left:0;width:600px;background:#1b1c20;display:grid;place-items:center"><div style="width:520px;height:520px">${svg}</div>
+  <div class="lbl" style="left:28px;top:24px;color:#8a8ea0">${V}</div></div>
+ <div class="half" style="left:600px;width:600px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:40px;background:#e9e7e1">
+  ${dock('rgba(30,30,36,.85)','#9a9db0')}
+  ${dock('rgba(255,255,255,.6)','#666')}
+ </div>`;
+</script></body></html>

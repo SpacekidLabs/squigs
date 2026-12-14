@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<!-- Squigs app icon round 2 (2026-12-14): hand-drawn. Open icons2.html#H1 … #H5. -->
+<style>
+@font-face{font-family:Caveat;src:url(../../assets/Caveat.ttf)}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1200px;height:800px;overflow:hidden;font:13px -apple-system,system-ui;background:#e9e7e1}
+.half{position:absolute;top:0;bottom:0}
+</style></head><body><div id="w"></div>
+<script>
+const V=location.hash.slice(1)||'H1';
+const SQ='M180 600 C240 585 300 520 344 474 C380 438 410 452 422 504 C434 556 448 600 476 590 C514 576 522 380 568 356 C608 336 620 430 632 520 C644 610 652 668 690 664 C728 660 734 520 766 506 C794 494 814 560 848 598';
+// Shared filters: a wobble for drawn lines, grain for paper, a pencil grain for graphite.
+const defs=(id)=>`
+ <filter id="wob${id}" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="14"/></filter>
+ <filter id="ink${id}" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="9"/><feDisplacementMap in="SourceGraphic" scale="10" result="d"/>
+   <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="2" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.2 1.25" result="holes"/><feComposite in="d" in2="holes" operator="in"/></filter>
+ <filter id="pencil${id}" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="6"/><feDisplacementMap in="SourceGraphic" scale="12" result="d"/>
+   <feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="1" seed="3" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2 1.6" result="g"/><feComposite in="d" in2="g" operator="in"/></filter>
+ <filter id="paper${id}"><feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="3" seed="1"/><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .07 0"/></filter>
+ <filter id="sh${id}" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-opacity=".28"/></filter>
+ <clipPath id="cl${id}"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>`;
+const tile=(id,fill,inner,grain=true)=>`<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><defs>${defs(id)}</defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="${fill}" filter="url(#sh${id})"/>
+  <g clip-path="url(#cl${id})">${grain?`<rect x="100" y="100" width="824" height="824" filter="url(#paper${id})"/>`:''}${inner}</g></svg>`;
+const icons={
+ // H1: one ink stroke on dark paper, a little uneven, with the end dot dabbed on
+ H1:(id)=>tile(id,"#141416",`<g filter="url(#wob${id})"><path d="${SQ}" fill="none" stroke="#f1ece2" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/></g>
+   <g filter="url(#wob${id})"><circle cx="766" cy="506" r="34" fill="#b9acf2"/></g>`),
+ // H2: the name, written in Caveat, underlined with a squiggle
+ H2:(id)=>tile(id,'#141416',`<g filter="url(#wob${id})"><text x="512" y="560" text-anchor="middle" font-family="Caveat" font-size="290" fill="#f1ece2">Squigs</text>
+   <path d="M250 650 C330 610 380 690 450 650 S560 610 620 650 S730 690 780 640" fill="none" stroke="#b9acf2" stroke-width="22" stroke-linecap="round"/></g>`),
+ // H3: a box drawn the way you draw on the canvas, a wave inside, a cable out
+ H3:(id)=>tile(id,'#141416',`<g filter="url(#wob${id})">
+   <path d="M246 340 L560 330 L572 640 L252 652 Z" fill="none" stroke="#f1ece2" stroke-width="26" stroke-linejoin="round"/>
+   <path d="M300 520 C330 440 360 440 390 500 S450 560 480 480" fill="none" stroke="#f1ece2" stroke-width="22" stroke-linecap="round"/>
+   <path d="M572 486 C690 486 690 680 790 680" fill="none" stroke="#7bd88f" stroke-width="18" stroke-linecap="round" stroke-dasharray="30 26"/>
+   <circle cx="572" cy="486" r="20" fill="#f1ece2"/><circle cx="800" cy="680" r="30" fill="#b9acf2"/></g>`),
+ // H4: chalk on a blackboard
+ H4:(id)=>tile(id,'#1f2522',`<g filter="url(#pencil${id})"><path d="${SQ}" fill="none" stroke="#f4f4ee" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+   <path d="${SQ}" transform="translate(6 10)" fill="none" stroke="#f4f4ee" stroke-width="18" stroke-linecap="round" opacity=".5"/>
+   <circle cx="766" cy="506" r="32" fill="#c9bdf7"/></g>`),
+ // H5: graphite on a cream sketchbook page with faint ruled lines
+ H5:(id)=>tile(id,'#f2ecdc',`${[0,1,2,3,4,5,6,7].map(i=>`<line x1="100" x2="924" y1="${210+i*90}" y2="${210+i*90}" stroke="#9fb3c8" stroke-width="3" opacity=".45"/>`).join('')}
+   <line x1="230" x2="230" y1="100" y2="924" stroke="#e39a9a" stroke-width="4" opacity=".55"/>
+   <g filter="url(#pencil${id})"><path d="${SQ}" fill="none" stroke="#2a2b30" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+   <path d="${SQ}" transform="translate(-5 7)" fill="none" stroke="#2a2b30" stroke-width="14" stroke-linecap="round" opacity=".45"/></g>`),
+};
+let n=0; const icon=()=>icons[V]('f'+(n++));
+const dock=(bg,fg)=>`<div style="display:flex;align-items:flex-end;gap:26px;padding:26px 30px;background:${bg};border-radius:22px">
+  ${[128,64,32,16].map(s=>`<div style="text-align:center"><div style="width:${s}px;height:${s}px">${icon()}</div><div style="font-size:11px;color:${fg};margin-top:6px">${s}</div></div>`).join('')}</div>`;
+document.getElementById('w').innerHTML=`
+ <div class="half" style="left:0;width:600px;background:#1b1c20;display:grid;place-items:center"><div style="width:520px;height:520px">${icon()}</div>
+  <div style="position:absolute;left:28px;top:24px;color:#8a8ea0;font-size:12px">${V}</div></div>
+ <div class="half" style="left:600px;width:600px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:40px;background:#e9e7e1">
+  ${dock('rgba(30,30,36,.85)','#9a9db0')}${dock('rgba(255,255,255,.6)','#666')}</div>`;
+</script></body></html>

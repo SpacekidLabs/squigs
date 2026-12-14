@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<!-- Exports the Squigs app icon (H2, picked 2026-12-14) at 1024 px on a transparent page.
+     #full = the written name (64 px and up), #small = only the S (16 and 32 px), #mark = the S without the tile (title bar). -->
+<style>@font-face{font-family:Caveat;src:url(../../assets/Caveat.ttf)}html,body{margin:0;width:1024px;height:1024px;background:transparent;overflow:hidden}</style>
+</head><body><div id="w"></div><script>
+const V=location.hash.slice(1)||'full';
+const defs=`<filter id="wob" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="${V==='full'?14:10}"/></filter>
+ <filter id="paper"><feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="3" seed="1"/><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .07 0"/></filter>
+ <filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-opacity=".28"/></filter>
+ <clipPath id="cl"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>`;
+const full=`<text x="512" y="560" text-anchor="middle" font-family="Caveat" font-size="290" fill="#f1ece2">Squigs</text>
+ <path d="M250 650 C330 610 380 690 450 650 S560 610 620 650 S730 690 780 640" fill="none" stroke="#b9acf2" stroke-width="22" stroke-linecap="round"/>`;
+const small=`<text x="500" y="610" text-anchor="middle" font-family="Caveat" font-size="620" fill="#f1ece2">S</text>
+ <path d="M300 730 C380 670 440 770 512 720 S650 670 724 710" fill="none" stroke="#b9acf2" stroke-width="46" stroke-linecap="round"/>`;
+const tile=inner=>`<rect x="100" y="100" width="824" height="824" rx="185" fill="#141416" filter="url(#sh)"/>
+ <g clip-path="url(#cl)"><rect x="100" y="100" width="824" height="824" filter="url(#paper)"/><g filter="url(#wob)">${inner}</g></g>`;
+const body={full:tile(full),small:tile(small),mark:`<g filter="url(#wob)" transform="translate(0 -60)">${small}</g>`}[V];
+document.getElementById('w').innerHTML=`<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg"><defs>${defs}</defs>${body}</svg>`;
+</script></body></html>

@@ -233,6 +233,8 @@ pub struct Editor {
     focus_text: bool,
     grid: bool,
     help: bool,
+    /// The About sheet (Squigs, its version and the SpaceKidLabs lockup).
+    about: bool,
     sidebar: Option<SidebarTab>,
     last_sidebar: SidebarTab,
     open_groups: HashSet<&'static str>,
@@ -240,6 +242,8 @@ pub struct Editor {
     current_group: Option<&'static str>,
     example_query: String,
     logo: egui::TextureHandle,
+    app_icon: egui::TextureHandle,
+    lockup: egui::TextureHandle,
     window_title: String,
     module_query: String,
     reference_tab: usize,
@@ -365,6 +369,12 @@ impl Editor {
         let icon =
             eframe::icon_data::from_png_bytes(include_bytes!("../assets/Squigs-titlebar.png"))
                 .expect("bundled title bar icon");
+        let app_icon = png_texture(&ctx, "app-icon", include_bytes!("../assets/Squigs.png"));
+        let lockup = png_texture(
+            &ctx,
+            "lockup",
+            include_bytes!("../assets/SpaceKidLabs-lockup.png"),
+        );
         let logo = ctx.load_texture(
             "Squigs",
             egui::ColorImage::from_rgba_unmultiplied(
@@ -420,12 +430,15 @@ impl Editor {
             focus_text: false,
             grid: false,
             help: false,
+            about: false,
             sidebar: Some(SidebarTab::Modules),
             last_sidebar: SidebarTab::Modules,
             open_groups: HashSet::from(["Yours", catalog::CATEGORIES[0], "Boards", "Recipes"]),
             current_group: Some(catalog::CATEGORIES[0]),
             example_query: String::new(),
             logo,
+            app_icon,
+            lockup,
             window_title: String::new(),
             module_query: String::new(),
             reference_tab: 0,
@@ -1126,12 +1139,23 @@ impl Editor {
                 let room = tools - 16.0 - left;
                 if room > 60.0 {
                     let y = rect.center().y;
+                    let mark = Rect::from_center_size(Pos2::new(left + 9.0, y), Vec2::splat(22.0));
+                    let about = ui
+                        .interact(mark, ui.id().with("about-mark"), Sense::click())
+                        .on_hover_text("About Squigs");
                     ui.painter().image(
                         self.logo.id(),
-                        Rect::from_center_size(Pos2::new(left + 9.0, y), Vec2::splat(18.0)),
+                        mark.shrink(2.0),
                         Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                        Color32::WHITE,
+                        if about.hovered() {
+                            Color32::WHITE
+                        } else {
+                            Color32::from_gray(225)
+                        },
                     );
+                    if about.clicked() {
+                        self.about = true;
+                    }
                     let state = if self.dirty() {
                         "· unsaved"
                     } else {
@@ -1723,7 +1747,84 @@ impl Editor {
         if row(ui, "Keyboard & module guide", "F1") {
             self.help = true;
         }
+        if row(ui, "About Squigs", "") {
+            self.about = true;
+        }
         ui.add_space(12.0);
+    }
+
+    /// Squigs ▸ About: the icon, the name, the version, and the SpaceKidLabs lockup. The
+    /// only place the maker's logo shows in the app.
+    fn about_ui(&mut self, ctx: &egui::Context) {
+        let modal = egui::Modal::new("about".into())
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(27, 28, 33))
+                    .stroke(Stroke::new(1.0, Color32::from_rgb(46, 48, 56)))
+                    .corner_radius(14.0)
+                    .inner_margin(egui::Margin::symmetric(36, 28)),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(300.0);
+                ui.vertical_centered(|ui| {
+                    ui.add(egui::Image::new(&self.app_icon).fit_to_exact_size(Vec2::splat(104.0)));
+                    ui.add_space(2.0);
+                    ui.label(
+                        egui::RichText::new("Squigs")
+                            .font(sketch_font(36.0))
+                            .color(Color32::WHITE),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
+                            .size(12.0)
+                            .color(MUTED),
+                    );
+                    ui.add_space(22.0);
+                    let [w, h] = self.lockup.size();
+                    ui.add(
+                        egui::Image::new(&self.lockup)
+                            .fit_to_exact_size(Vec2::new(w as f32 / 3.0, h as f32 / 3.0)),
+                    );
+                    ui.add_space(20.0);
+                    let links = [
+                        ("spacekidlabs.com", "https://spacekidlabs.com"),
+                        ("Tip jar", "https://ko-fi.com/spacekidlabs"),
+                        ("Source", "https://github.com/SpacekidLabs/squigs"),
+                    ];
+                    let gap = 16.0;
+                    let width = links
+                        .iter()
+                        .map(|(t, _)| {
+                            ui.painter()
+                                .layout_no_wrap((*t).into(), FontId::proportional(12.5), ACCENT)
+                                .size()
+                                .x
+                        })
+                        .sum::<f32>()
+                        + gap * (links.len() - 1) as f32;
+                    ui.horizontal(|ui| {
+                        ui.add_space(((ui.available_width() - width) * 0.5).max(0.0));
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for (text, url) in links {
+                            let link = ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(text).size(12.5).color(ACCENT),
+                                )
+                                .sense(Sense::click()),
+                            );
+                            if link
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                ctx.open_url(egui::OpenUrl::new_tab(url));
+                            }
+                        }
+                    });
+                });
+            });
+        if modal.should_close() {
+            self.about = false;
+        }
     }
 
     fn toggle_playback(&mut self, ctx: &egui::Context) {
@@ -5329,6 +5430,9 @@ impl eframe::App for Editor {
         if self.help {
             self.help_ui(ctx);
         }
+        if self.about {
+            self.about_ui(ctx);
+        }
         if let Some(error) = self.audio_error.clone() {
             egui::Area::new("audio-error".into())
                 .anchor(Align2::LEFT_BOTTOM, [22.0, -60.0])
@@ -7600,4 +7704,17 @@ mod tests {
         frame(&mut e, vec![egui::Event::PointerMoved(b), button(b, false)]);
         assert_eq!(e.project.elements[0].center(), Some([185.0, 245.0]));
     }
+}
+
+/// A bundled PNG as a texture.
+fn png_texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> egui::TextureHandle {
+    let icon = eframe::icon_data::from_png_bytes(bytes).expect("bundled picture");
+    ctx.load_texture(
+        name,
+        egui::ColorImage::from_rgba_unmultiplied(
+            [icon.width as usize, icon.height as usize],
+            &icon.rgba,
+        ),
+        egui::TextureOptions::LINEAR,
+    )
 }

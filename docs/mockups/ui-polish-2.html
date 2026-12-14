@@ -3,6 +3,9 @@
 <!-- Squigs UI polish round 6 (2026-12-14): cleaner left menu (#side=M1..M3) and top bar icon sets (#icons=A..D).
      Font stands in for Inter, which the app would ship. -->
 <style>
+@font-face{font-family:SpaceMono;src:url(file:///Users/user/Documents/fax/assets/fonts/space-mono-latin-400-normal.ttf)}
+.lock{display:flex;align-items:center;gap:7px}.lock img{display:block}.lock .w{font-family:SpaceMono;line-height:1;color:#e6e6ec}
+
 @font-face{font-family:Caveat;src:url(../../assets/Caveat.ttf)}
 :root{--bg:#111112;--side:#151619;--band:#24262e;--edge:#2a2c33;--ink:#e6e6ec;--muted:#8a8ea0;--faint:#5f6375;--accent:#b9acf2;--mint:#7bd88f;--red:#ef7080}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -19,7 +22,9 @@ svg.i{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
 </style></head><body><div class="win" id="w"></div>
 <script>
 const q=Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map(s=>s.split('=')));
-const SIDE=q.side||'M1', ICONS=q.icons||'A', CROP=q.crop==='1';
+const SIDE=q.side||'M1', ICONS=q.icons||'A', CROP=q.crop==='1', LOGO=q.logo||'';
+const MARK='file:///Users/user/Documents/SpaceKidLabs/brand/mark.svg';
+const lockup=(h,c='#e6e6ec')=>`<div class="lock"><img src="${MARK}" style="width:${h*1.1}px;height:${h*1.1}px"><div class="w" style="color:${c}"><div style="font-size:${h*0.42}px;letter-spacing:.08em">SPACEKID</div><div style="font-size:${h*0.3}px;letter-spacing:.62em;margin-top:${h*0.08}px;color:#8a8ea0">LABS</div></div></div>`;
 const P={
  sel:'<path d="M5.5 3.5l13 7-5.6 1.6-2.4 5.4z"/>',
  pan:'<path d="M18 11V6.5a1.75 1.75 0 0 0-3.5 0M14.5 10V4.75a1.75 1.75 0 0 0-3.5 0V10M11 10.5V6.25a1.75 1.75 0 0 0-3.5 0V14"/><path d="M18 8.5a1.75 1.75 0 0 1 3.5 0V14a7 7 0 0 1-7 7h-1.6a6 6 0 0 1-4.3-1.8L4.3 15.9a1.75 1.75 0 0 1 2.5-2.5L7.5 14"/>',
@@ -52,7 +57,7 @@ let h='';
 /* ---------------- top bar ---------------- */
 function topbar(style){
   let t=`<div class="top"><div class="lights"><b></b><b></b><b></b></div>
-   <div class="row abs" style="left:86px;top:0;height:38px;gap:8px"><span style="font-size:13px;color:#e6e6ec">Untitled sketch</span><span style="font-size:12px;color:var(--faint)">Saved</span></div>`;
+   <div class="row abs" style="left:86px;top:0;height:38px;gap:10px">${LOGO==='L1'?lockup(22)+'<div style="width:1px;height:18px;background:var(--edge)"></div>':''}<span style="font-size:13px;color:#e6e6ec">Untitled sketch</span><span style="font-size:12px;color:var(--faint)">Saved</span></div>`;
   let tools='';
   if(style==='A'){ // line icons in a quiet pill
     tools=`<div class="row" style="gap:2px;background:#1d1f25;border:1px solid var(--edge);border-radius:9px;padding:2px">${TOOLS.map(([k,n],i)=>`<div style="width:32px;height:26px;border-radius:7px;display:grid;place-items:center;${i==0?'background:#353049;color:#d9d0ff':'color:#a9adbd'}">${ic(k,17,1.6)}</div>`).join('')}
@@ -78,7 +83,7 @@ function topbar(style){
     <div style="width:34px;height:26px;border-radius:7px;display:grid;place-items:center;background:${bolder?'#7bd88f':'rgba(123,216,143,.16)'};color:${bolder?'#10291a':'#7bd88f'}">${ic('play',14)}</div>
     <div style="width:28px;height:26px;display:grid;place-items:center;color:var(--red)">${ic('rec',15)}</div>
     <span style="font:12px 'SF Mono',Menlo;color:var(--faint);margin-left:6px">00:00.0</span>
-    <div class="row" style="gap:2px;align-items:flex-end;height:14px;margin-left:6px">${[5,6.5,8,9.5,11,12.5,14].map((v,i)=>`<b style="width:3px;height:${v}px;border-radius:1px;background:${i<4?'#4e8f5d':'#30323b'}"></b>`).join('')}</div></div></div>`;
+    <div class="row" style="gap:2px;align-items:flex-end;height:14px;margin-left:6px">${[5,6.5,8,9.5,11,12.5,14].map((v,i)=>`<b style="width:3px;height:${v}px;border-radius:1px;background:${i<4?'#4e8f5d':'#30323b'}"></b>`).join('')}</div>${LOGO==='G2'?`<div style="width:1px;height:18px;background:var(--edge);margin:0 4px 0 10px"></div><img src="${MARK}" style="width:20px;height:20px;margin-left:4px">`:''}</div></div>`;
   return t;
 }
 
@@ -100,9 +105,9 @@ function canvas(ox){
 const CATS=[['timing','Timing',9],['math','Math',7],['sources','Sources',22],['filters','Filters',9],['shaping','Shaping',15],['control','Control',10],['output','Output',10]];
 const SRC=['Synth','Wavetable','Plucked','Struck','Bowed','Blown','Kick','Snare','Hat'];
 function rail(){
-  return `<div class="abs" style="left:0;top:0;bottom:0;width:56px;border-right:1px solid var(--edge);display:flex;flex-direction:column;align-items:center;padding-top:10px;gap:4px">
+  return `<div class="abs" style="left:0;top:0;bottom:0;width:56px;border-right:1px solid var(--edge);display:flex;flex-direction:column;align-items:center;padding-top:10px;gap:4px">${LOGO==='G4'?`<div style="width:46px;height:44px;display:grid;place-items:center"><img src="${MARK}" style="width:30px;height:30px"></div><div style="width:30px;height:1px;background:var(--edge);margin:2px 0 6px"></div>`:''}
    ${[['grid','Modules'],['book','Library'],['folder','Projects']].map(([k,n],i)=>`<div style="width:46px;height:46px;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;${i==0?'background:var(--band);color:#fff':'color:#7f8396'}">${ic(k,18)}<span style="font-size:9.5px;font-weight:500">${n}</span></div>`).join('')}
-   <div style="margin-top:auto;margin-bottom:12px;display:flex;flex-direction:column;gap:16px;color:#7f8396">${ic('keys',18)}${ic('gear',18)}${ic('panel',18)}</div></div>`;
+   <div style="margin-top:auto;margin-bottom:12px;display:flex;flex-direction:column;gap:16px;align-items:center;color:#7f8396">${ic('keys',18)}${ic('gear',18)}${ic('panel',18)}${LOGO==='L2'?`<div style="width:30px;height:1px;background:var(--edge);margin:2px 0"></div><img src="${MARK}" style="width:26px;height:26px">`:''}</div></div>`;
 }
 const search=(bg,bd)=>`<div class="row" style="height:32px;border-radius:8px;background:${bg};border:1px solid ${bd};padding:0 10px;gap:8px;color:var(--faint);font-size:12.5px">${ic('search',14,1.8)}Search 84 modules<span class="kbd" style="margin-left:auto">⌘K</span></div>`;
 function side(v){
@@ -147,7 +152,18 @@ if(CROP){
   h+=`<div class="abs" style="left:${640-150}px;top:56px;padding:5px 9px;border-radius:6px;background:#2a2c35;font-size:11.5px;color:#e6e6ec">Select <span class="kbd">V</span></div>`;
 } else {
   const W=310;
-  h+=topbar(ICONS)+`<div class="abs" style="left:0;top:38px;bottom:0;width:${W}px;background:var(--side);border-right:1px solid var(--edge)">${side(SIDE)}</div>`+canvas(W+40);
+  h+=topbar(ICONS)+`<div class="abs" style="left:0;top:38px;bottom:0;width:${W}px;background:var(--side);border-right:1px solid var(--edge)">${side(SIDE)}</div>`+(LOGO==='G3'?`<div class="abs" style="left:${W}px;right:0;top:38px;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;opacity:.75">${lockup(44)}<div style="font-size:12.5px;color:var(--faint)">Draw a box to start <span class="kbd">R</span> · or open Library</div></div>`:canvas(W+40));
+  if(LOGO==='G1') h+=`<div class="abs row" style="left:72px;width:222px;bottom:14px;gap:8px;font-size:11px;color:var(--faint)"><img src="${MARK}" style="width:16px;height:16px">Squigs 0.12 · SpaceKidLabs</div>`;
+  if(LOGO==='L3') h+=`<div class="abs" style="right:22px;bottom:18px;opacity:.55">${lockup(24)}</div>`;
+  if(LOGO==='L4'){
+    h+=`<div class="abs" style="inset:0;background:rgba(8,8,10,.55)"></div>
+    <div class="abs" style="left:50%;top:50%;transform:translate(-50%,-50%);width:380px;background:#1b1c21;border:1px solid #2e3038;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.6);padding:28px 28px 22px;text-align:center">
+      <img src="png/icon-I1.png" style="width:96px;height:96px;display:block;margin:0 auto 10px">
+      <div style="font:34px Caveat;color:#fff;line-height:1">Squigs</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:6px">Version 0.12.0</div>
+      <div style="display:flex;justify-content:center;margin:22px 0 18px">${lockup(34)}</div>
+      <div class="row" style="justify-content:center;gap:16px;font-size:12px;color:#b9acf2"><span>spacekidlabs.com</span><span>Tip jar</span><span>Licenses</span></div></div>`;
+  }
 }
 document.getElementById('w').innerHTML=h;
 </script></body></html>
