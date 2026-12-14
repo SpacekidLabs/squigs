@@ -2323,17 +2323,7 @@ impl Editor {
                     }
                 }
                 if node.is_some() {
-                    p.text(
-                        self.plus_position(e).unwrap_or(r.center_top()),
-                        Align2::CENTER_CENTER,
-                        if self.parameter_menu == Some(e.id) {
-                            "−"
-                        } else {
-                            "+"
-                        },
-                        FontId::proportional(21.0 * self.zoom),
-                        color(PARAMETER),
-                    );
+                    self.paint_plus(p, e, r);
                 }
                 if selected {
                     let r = r.expand(7.0);
@@ -2517,17 +2507,45 @@ impl Editor {
             sketch_font(15.0 * self.zoom),
             color(MINT),
         );
-        p.text(
-            self.plus_position(e).unwrap_or(r.center_top()),
-            Align2::CENTER_CENTER,
-            if self.parameter_menu == Some(e.id) {
-                "−"
+        self.paint_plus(p, e, r);
+    }
+
+    /// The "add a parameter" button above a module, in the Ink look: a thin + in a faint
+    /// ring, lilac on hover, a filled lilac − while its menu is open.
+    fn paint_plus(&self, p: &egui::Painter, e: &Element, r: Rect) {
+        let at = self.plus_position(e).unwrap_or(r.center_top());
+        let open = self.parameter_menu == Some(e.id);
+        let radius = 8.0 * self.zoom;
+        let hot = open
+            || self
+                .context
+                .pointer_hover_pos()
+                .is_some_and(|pos| pos.distance(at) <= radius + 2.0 * self.zoom);
+        if open {
+            p.circle_filled(at, radius, ACCENT);
+        } else {
+            p.circle_filled(at, radius, BG);
+            p.circle_stroke(
+                at,
+                radius,
+                Stroke::new(1.0, if hot { ACCENT } else { ink::GRID }),
+            );
+        }
+        let arm = radius * 0.5;
+        let stroke = Stroke::new(
+            1.4 * self.zoom.sqrt(),
+            if open {
+                BG
+            } else if hot {
+                ACCENT
             } else {
-                "+"
+                MUTED
             },
-            FontId::proportional(21.0 * self.zoom),
-            color(PARAMETER),
         );
+        p.line_segment([at - Vec2::new(arm, 0.0), at + Vec2::new(arm, 0.0)], stroke);
+        if !open {
+            p.line_segment([at - Vec2::new(0.0, arm), at + Vec2::new(0.0, arm)], stroke);
+        }
     }
 
     fn paint_gesture(&self, p: &egui::Painter) {
