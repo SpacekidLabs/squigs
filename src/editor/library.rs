@@ -341,32 +341,33 @@ fn size_label(bytes: u64) -> String {
 }
 impl Editor {
     pub(super) fn library_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let width = ui.available_width();
-        egui::Frame::new()
-            .fill(BG)
-            .corner_radius(8)
-            .inner_margin(2)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    for (examples, label) in [(false, "Files"), (true, "Examples")] {
-                        let on = self.library.examples == examples;
-                        let text = egui::RichText::new(label).size(12.5).color(if on {
+        // Two outlined chips, the chosen one filled, as in the rest of the menu.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for (examples, label) in [(false, "Files"), (true, "Examples")] {
+                let on = self.library.examples == examples;
+                let text = egui::RichText::new(label).size(12.5).color(if on {
+                    Color32::WHITE
+                } else {
+                    MUTED
+                });
+                let button = egui::Button::new(text)
+                    .fill(if on { side::BAND } else { Color32::TRANSPARENT })
+                    .stroke(Stroke::new(
+                        1.3,
+                        if on {
                             color(INK)
                         } else {
-                            MUTED
-                        });
-                        let button = egui::Button::new(text)
-                            .fill(if on { PANEL } else { Color32::TRANSPARENT })
-                            .stroke(Stroke::NONE)
-                            .corner_radius(6)
-                            .min_size(Vec2::new((width - 6.0) / 2.0, 26.0));
-                        if ui.add(button).clicked() {
-                            self.library.examples = examples;
-                        }
-                    }
-                });
-            });
+                            Color32::from_rgb(58, 61, 72)
+                        },
+                    ))
+                    .corner_radius(13)
+                    .min_size(Vec2::new(0.0, 26.0));
+                if ui.add(button).clicked() {
+                    self.library.examples = examples;
+                }
+            }
+        });
         ui.add_space(8.0);
         if self.library.examples {
             self.library.stop_audio();

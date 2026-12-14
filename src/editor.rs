@@ -16,8 +16,8 @@ use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 use side::{
-    heading, help_beside, icon_button, icon_button_at, inset, plain_name, search_field, Icon, Row,
-    ROW,
+    heading, help_beside, icon_button, icon_button_at, inset, plain_name, search_field, section,
+    Icon, Row, ROW,
 };
 use squigs::{
     audio::Audio,
@@ -212,6 +212,8 @@ pub struct Editor {
     lesson: Option<usize>,
     recording: Option<Recording>,
     recording_started: f64,
+    /// When Play was last pressed, for the time in the title bar.
+    play_started: f64,
     gate_latch: bool,
     selection: HashSet<Id>,
     clipboard: Option<Project>,
@@ -234,6 +236,8 @@ pub struct Editor {
     sidebar: Option<SidebarTab>,
     last_sidebar: SidebarTab,
     open_groups: HashSet<&'static str>,
+    /// The group opened last, named at the top of the menu while it stays open.
+    current_group: Option<&'static str>,
     example_query: String,
     logo: egui::TextureHandle,
     window_title: String,
@@ -319,6 +323,16 @@ impl Editor {
         fonts
             .families
             .insert(FontFamily::Name("sketch".into()), vec!["Caveat".into()]);
+        // Inter for the interface; egui's own fonts stay behind it for symbols it lacks.
+        fonts.font_data.insert(
+            "Inter".into(),
+            egui::FontData::from_static(include_bytes!("../assets/Inter-Medium.ttf")).into(),
+        );
+        fonts
+            .families
+            .entry(FontFamily::Proportional)
+            .or_default()
+            .insert(0, "Inter".into());
         ctx.set_fonts(fonts);
         let mut style = (*ctx.style()).clone();
         style.visuals = egui::Visuals::dark();
@@ -386,6 +400,7 @@ impl Editor {
             lesson: None,
             recording: None,
             recording_started: 0.0,
+            play_started: 0.0,
             gate_latch: false,
             selection: HashSet::new(),
             clipboard: None,
@@ -408,6 +423,7 @@ impl Editor {
             sidebar: Some(SidebarTab::Modules),
             last_sidebar: SidebarTab::Modules,
             open_groups: HashSet::from(["Yours", catalog::CATEGORIES[0], "Boards", "Recipes"]),
+            current_group: Some(catalog::CATEGORIES[0]),
             example_query: String::new(),
             logo,
             window_title: String::new(),
@@ -1069,14 +1085,9 @@ impl Editor {
                     rect.bottom() - 0.5,
                     Stroke::new(1.0, BORDER),
                 );
-                // Leave the native traffic-light area entirely to AppKit.
-                if self.sidebar.is_none() {
-                    let show = Rect::from_min_size(rect.min + Vec2::new(92., 5.), Vec2::splat(28.));
-                    if icon_button_at(ui, show, Icon::Panel, "Show the menu", false).clicked() {
-                        self.show_sidebar();
-                    }
-                }
-                let drag_rect = Rect::from_min_max(rect.min + Vec2::new(154.0, 0.0), rect.max);
+                // The whole bar moves the window; the buttons on it are added later, so they
+                // are on top and take their own clicks.
+                let drag_rect = Rect::from_min_max(rect.min + Vec2::new(84.0, 0.0), rect.max);
                 let drag = ui.interact(
                     drag_rect,
                     ui.id().with("window-drag"),
@@ -1089,51 +1100,6 @@ impl Editor {
                     let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
                 }
-                let mut job = egui::text::LayoutJob::simple_singleline(
-                    name.to_owned(),
-                    FontId::proportional(13.0),
-                    color(INK),
-                );
-                job.wrap.max_width = (rect.width() - 240.0).max(80.0);
-                job.wrap.max_rows = 1;
-                job.wrap.break_anywhere = true;
-                let galley = ui.painter().layout_job(job);
-                let width = 22.0 + 8.0 + galley.size().x + if self.dirty() { 14.0 } else { 0.0 };
-                let left = rect.center().x - width * 0.5;
-                ui.painter().image(
-                    self.logo.id(),
-                    Rect::from_center_size(
-                        Pos2::new(left + 11.0, rect.center().y),
-                        Vec2::splat(22.0),
-                    ),
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
-                );
-                ui.painter().galley(
-                    Pos2::new(left + 30.0, rect.center().y - galley.size().y * 0.5),
-                    galley,
-                    color(INK),
-                );
-                if self.dirty() {
-                    ui.painter().circle_filled(
-                        Pos2::new(left + width - 4.0, rect.center().y),
-                        2.5,
-                        MUTED,
-                    );
-                }
-                if let Some((text, late)) = self.load_text(ctx) {
-                    ui.painter().text(
-                        Pos2::new(rect.right() - 14.0, rect.center().y),
-                        Align2::RIGHT_CENTER,
-                        text,
-                        FontId::proportional(11.0),
-                        if late {
-                            Color32::from_rgb(239, 112, 128)
-                        } else {
-                            MUTED
-                        },
-                    );
-                }
                 drag.on_hover_text(format!(
                     "Squigs · {name}{}",
                     if self.dirty() {
@@ -1142,7 +1108,381 @@ impl Editor {
                         ""
                     }
                 ));
+                // Leave the native traffic-light area entirely to AppKit.
+                let mut left = rect.left() + 86.0;
+                if self.sidebar.is_none() {
+                    let show = Rect::from_min_size(
+                        Pos2::new(left, rect.center().y - 14.0),
+                        Vec2::splat(28.0),
+                    );
+                    if icon_button_at(ui, show, Icon::Panel, "Show the menu", false).clicked() {
+                        self.show_sidebar();
+                    }
+                    left += 36.0;
+                }
+                let right = self.transport_bar(ui, ctx, rect);
+                let tools = self.tools_bar(ui, rect, left + 150.0, right - 16.0);
+                // The sketch's name, in whatever room the tools leave.
+                let room = tools - 16.0 - left;
+                if room > 60.0 {
+                    let y = rect.center().y;
+                    ui.painter().image(
+                        self.logo.id(),
+                        Rect::from_center_size(Pos2::new(left + 9.0, y), Vec2::splat(18.0)),
+                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                    let state = if self.dirty() {
+                        "· unsaved"
+                    } else {
+                        "· saved"
+                    };
+                    let state = ui.painter().layout_no_wrap(
+                        state.into(),
+                        FontId::proportional(11.5),
+                        MUTED,
+                    );
+                    let mut job = egui::text::LayoutJob::simple_singleline(
+                        name.to_owned(),
+                        FontId::proportional(13.0),
+                        color(INK),
+                    );
+                    job.wrap.max_width = (room - 28.0 - state.size().x - 8.0).max(30.0);
+                    job.wrap.max_rows = 1;
+                    job.wrap.break_anywhere = true;
+                    let galley = ui.painter().layout_job(job);
+                    let x = left + 26.0;
+                    let width = galley.size().x;
+                    ui.painter().galley(
+                        Pos2::new(x, y - galley.size().y * 0.5),
+                        galley,
+                        color(INK),
+                    );
+                    if room - 28.0 - width > state.size().x + 8.0 {
+                        ui.painter().galley(
+                            Pos2::new(x + width + 6.0, y - state.size().y * 0.5),
+                            state,
+                            MUTED,
+                        );
+                    }
+                }
             });
+    }
+
+    /// The drawing tools and the ink, in one pill in the middle of the title bar. Returns
+    /// its left edge.
+    fn tools_bar(&mut self, ui: &mut egui::Ui, bar: Rect, min_left: f32, max_right: f32) -> f32 {
+        const TOOLS: [(Tool, &str); 8] = [
+            (Tool::Select, "Select · V / 1"),
+            (Tool::Hand, "Hand · H / 2"),
+            (Tool::Rectangle, "Box · R / 3"),
+            (Tool::Arrow, "Cable · A / 4"),
+            (Tool::Text, "Text · T / 5"),
+            (Tool::Pencil, "Draw · P / 6"),
+            (Tool::Line, "Line · L / 7"),
+            (Tool::Frame, "Frame · F / 8"),
+        ];
+        let room = (max_right - min_left).max(0.0);
+        let button = ((room - 6.0 - 11.0) / 9.0).clamp(22.0, 32.0);
+        let width = button * 9.0 + 6.0 + 11.0;
+        let center = bar.center().x.clamp(
+            min_left + width / 2.0,
+            (max_right - width / 2.0).max(min_left + width / 2.0),
+        );
+        let pill =
+            Rect::from_center_size(Pos2::new(center, bar.center().y), Vec2::new(width, 30.0));
+        ui.painter().rect(
+            pill,
+            8.0,
+            Color32::from_rgb(32, 34, 41),
+            Stroke::new(1.0, BORDER),
+            StrokeKind::Inside,
+        );
+        let mut x = pill.left() + 3.0;
+        for (tool, label) in TOOLS {
+            let r = Rect::from_min_size(
+                Pos2::new(x, pill.top() + 2.0),
+                Vec2::new(button, pill.height() - 4.0),
+            );
+            x += button;
+            let response = ui.interact(r, egui::Id::new(("tool", label)), Sense::click());
+            let on = self.tool == tool;
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, label)
+            });
+            if on || response.hovered() {
+                ui.painter().rect_filled(
+                    r,
+                    6.0,
+                    if on {
+                        Color32::from_rgb(58, 52, 86)
+                    } else {
+                        Color32::from_rgb(44, 45, 56)
+                    },
+                );
+            }
+            let ink = if on {
+                Color32::from_rgb(217, 208, 255)
+            } else if response.hovered() {
+                Color32::from_rgb(208, 200, 248)
+            } else {
+                ACCENT
+            };
+            tool_glyph(ui.painter(), r.center(), tool, ink);
+            if response.clicked() {
+                self.close_inspector();
+                self.tool = tool;
+                self.gesture = None;
+            }
+            response.on_hover_text(format!("{label}\n{}", tool.hint()));
+        }
+        ui.painter().vline(
+            x + 5.0,
+            (pill.top() + 8.0)..=(pill.bottom() - 8.0),
+            Stroke::new(1.0, BORDER),
+        );
+        x += 11.0;
+        let r = Rect::from_min_size(
+            Pos2::new(x, pill.top() + 2.0),
+            Vec2::new(button, pill.height() - 4.0),
+        );
+        let response = ui.interact(r, egui::Id::new("ink-color"), Sense::click());
+        if response.hovered() {
+            ui.painter()
+                .rect_filled(r, 6.0, Color32::from_rgb(44, 45, 56));
+        }
+        ui.painter()
+            .circle_filled(r.center(), 6.0, color(self.color));
+        let popup = egui::Id::new("ink-popup");
+        if response.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(popup));
+        }
+        let response = response.on_hover_text("Ink color");
+        egui::popup::popup_below_widget(
+            ui,
+            popup,
+            &response,
+            egui::PopupCloseBehavior::CloseOnClickOutside,
+            |ui| {
+                ui.label("Ink color");
+                ui.horizontal(|ui| {
+                    for ink in [
+                        INK,
+                        MINT,
+                        LILAC,
+                        [226, 177, 134],
+                        [221, 147, 162],
+                        [138, 180, 221],
+                    ] {
+                        if ui
+                            .button(egui::RichText::new("•").color(color(ink)).size(22.0))
+                            .clicked()
+                        {
+                            self.color = ink;
+                            let before = self.project.clone();
+                            for e in &mut self.project.elements {
+                                if self.selection.contains(&e.id) {
+                                    e.color = ink;
+                                }
+                            }
+                            self.history.record(before, &self.project);
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                    }
+                });
+            },
+        );
+        pill.left()
+    }
+
+    /// Restart, Play, Record, the time and a level meter, at the right of the title bar.
+    /// Returns the left edge of what it drew.
+    fn transport_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, bar: Rect) -> f32 {
+        let enabled = self.audio.is_some();
+        let y = bar.center().y;
+        let dim = |c: Color32| c.gamma_multiply(if enabled { 1.0 } else { 0.35 });
+        let mut x = bar.right() - 12.0;
+        // Level meter: seven bars, the last two amber.
+        let level = self.audio.as_ref().map_or(0.0, |a| a.level());
+        let lit = if self.playing && level > 0.0 {
+            (((20.0 * level.log10()) + 48.0) / 48.0 * 7.0).clamp(0.0, 7.0)
+        } else {
+            0.0
+        };
+        x -= 7.0 * 5.0;
+        for i in 0..7 {
+            let h = 5.0 + i as f32 * 1.4;
+            let r = Rect::from_min_size(
+                Pos2::new(x + i as f32 * 5.0, y + 7.0 - h),
+                Vec2::new(3.0, h),
+            );
+            let ink = if (i as f32) < lit.round() {
+                if i >= 5 {
+                    Color32::from_rgb(226, 177, 134)
+                } else {
+                    color(MINT)
+                }
+            } else {
+                Color32::from_rgb(48, 50, 59)
+            };
+            ui.painter().rect_filled(r, 1.0, ink);
+        }
+        x -= 10.0;
+        // Time: the recording's length, or how long it has been playing.
+        let now = ctx.input(|i| i.time);
+        let (seconds, recording) = if self.recording.is_some() {
+            ((now - self.recording_started).max(0.0), true)
+        } else if self.playing {
+            ((now - self.play_started).max(0.0), false)
+        } else {
+            (0.0, false)
+        };
+        let text = format!(
+            "{:02}:{:04.1}",
+            (seconds / 60.0).floor() as u64,
+            seconds % 60.0
+        );
+        let galley = ui.painter().layout_no_wrap(
+            text,
+            FontId::monospace(12.0),
+            if recording {
+                Color32::from_rgb(239, 112, 128)
+            } else if self.playing {
+                color(INK)
+            } else {
+                MUTED
+            },
+        );
+        x -= galley.size().x;
+        ui.painter()
+            .galley(Pos2::new(x, y - galley.size().y / 2.0), galley, color(INK));
+        x -= 12.0;
+        let sense = if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        // Record.
+        let r = Rect::from_min_max(Pos2::new(x - 28.0, y - 13.0), Pos2::new(x, y + 13.0));
+        x = r.left() - 2.0;
+        let red = dim(Color32::from_rgb(239, 112, 128));
+        let response = ui.interact(r, egui::Id::new("transport-record"), sense);
+        let active = self.recording.is_some();
+        if response.hovered() || active {
+            ui.painter()
+                .rect_filled(r, 6.0, red.gamma_multiply(if active { 0.22 } else { 0.12 }));
+        }
+        if active {
+            ui.painter().rect_filled(
+                Rect::from_center_size(r.center(), Vec2::splat(9.0)),
+                1.5,
+                red,
+            );
+        } else {
+            ui.painter().circle_filled(r.center(), 5.5, red);
+        }
+        let label = if active {
+            "Stop recording · save lossless stereo WAV"
+        } else {
+            "Record stereo WAV · choose a file to begin"
+        };
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+        if response.on_hover_text(label).clicked() {
+            if active {
+                self.finish_recording(ctx);
+            } else {
+                self.start_recording(ctx);
+            }
+        }
+        // Play.
+        let r = Rect::from_min_max(Pos2::new(x - 34.0, y - 13.0), Pos2::new(x, y + 13.0));
+        x = r.left() - 2.0;
+        let mint = dim(color(MINT));
+        let response = ui.interact(r, egui::Id::new("transport-play"), sense);
+        ui.painter().rect_filled(
+            r,
+            7.0,
+            mint.gamma_multiply(if self.playing {
+                0.32
+            } else if response.hovered() {
+                0.24
+            } else {
+                0.16
+            }),
+        );
+        let c = r.center();
+        if self.playing {
+            ui.painter()
+                .rect_filled(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, mint);
+        } else {
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![
+                    c + Vec2::new(-3.5, -6.0),
+                    c + Vec2::new(6.0, 0.0),
+                    c + Vec2::new(-3.5, 6.0),
+                ],
+                mint,
+                Stroke::NONE,
+            ));
+        }
+        let label = if self.playing {
+            "Stop and reset · Space"
+        } else {
+            "Play from beginning · Space"
+        };
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+        if response.on_hover_text(label).clicked() {
+            self.toggle_playback(ctx);
+        }
+        // Restart.
+        let r = Rect::from_min_max(Pos2::new(x - 28.0, y - 13.0), Pos2::new(x, y + 13.0));
+        x = r.left();
+        let response = ui.interact(r, egui::Id::new("transport-restart"), sense);
+        if response.hovered() {
+            ui.painter()
+                .rect_filled(r, 6.0, Color32::from_rgb(44, 45, 56));
+        }
+        let ink = dim(color(INK));
+        let c = r.center();
+        ui.painter().line_segment(
+            [c + Vec2::new(-5.0, -5.5), c + Vec2::new(-5.0, 5.5)],
+            Stroke::new(1.6, ink),
+        );
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![
+                c + Vec2::new(-3.0, 0.0),
+                c + Vec2::new(5.0, -5.5),
+                c + Vec2::new(5.0, 5.5),
+            ],
+            ink,
+            Stroke::NONE,
+        ));
+        let label = "Restart clocks, sequences and speech from the beginning";
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+        if response.on_hover_text(label).clicked() {
+            if let Some(audio) = &self.audio {
+                audio.restart();
+            }
+        }
+        // Sound load, while it matters.
+        if let Some((text, late)) = self.load_text(ctx) {
+            let galley = ui.painter().layout_no_wrap(
+                text,
+                FontId::proportional(11.0),
+                if late {
+                    Color32::from_rgb(239, 112, 128)
+                } else {
+                    MUTED
+                },
+            );
+            x -= 10.0 + galley.size().x;
+            ui.painter()
+                .galley(Pos2::new(x, y - galley.size().y / 2.0), galley, MUTED);
+        }
+        x
     }
 
     fn sketch_name_ui(&self, ui: &mut egui::Ui) {
@@ -1386,113 +1726,6 @@ impl Editor {
         ui.add_space(12.0);
     }
 
-    fn transport_buttons(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, width: f32) {
-        let enabled = self.audio.is_some();
-        ui.add_enabled_ui(enabled, |ui| {
-            for record in [false, true] {
-                let active = if record {
-                    self.recording.is_some()
-                } else {
-                    self.playing
-                };
-                let (r, response) = ui.allocate_exact_size(Vec2::new(width, 52.0), Sense::click());
-                let tint = if record {
-                    Color32::from_rgb(239, 112, 128)
-                } else {
-                    color(MINT)
-                };
-                let tint = tint.gamma_multiply(if enabled { 1.0 } else { 0.35 });
-                if active || response.hovered() {
-                    ui.painter().rect_filled(
-                        r,
-                        7.0,
-                        tint.gamma_multiply(if active { 0.22 } else { 0.12 }),
-                    );
-                }
-                let c = r.center() - Vec2::new(0.0, 7.0);
-                if active {
-                    if record {
-                        ui.painter().rect_filled(
-                            Rect::from_center_size(c, Vec2::splat(12.0)),
-                            2.0,
-                            tint,
-                        );
-                        ui.painter().circle_stroke(c, 11.0, Stroke::new(1.5, tint));
-                    } else {
-                        ui.painter().rect_filled(
-                            Rect::from_center_size(c, Vec2::splat(13.0)),
-                            1.0,
-                            tint,
-                        );
-                    }
-                } else if record {
-                    ui.painter().circle_filled(c, 7.0, tint);
-                    ui.painter().circle_stroke(c, 11.0, Stroke::new(1.2, tint));
-                } else {
-                    ui.painter().add(egui::Shape::convex_polygon(
-                        vec![
-                            c + Vec2::new(-5.0, -8.0),
-                            c + Vec2::new(8.0, 0.0),
-                            c + Vec2::new(-5.0, 8.0),
-                        ],
-                        tint,
-                        Stroke::NONE,
-                    ));
-                }
-                if width >= 40.0 {
-                    ui.painter().text(
-                        r.center_bottom() - Vec2::new(0.0, 4.0),
-                        Align2::CENTER_BOTTOM,
-                        if record {
-                            if active {
-                                "Save"
-                            } else {
-                                "Record"
-                            }
-                        } else if active {
-                            "Stop"
-                        } else {
-                            "Play"
-                        },
-                        FontId::proportional(10.0),
-                        tint,
-                    );
-                }
-                let label = if record {
-                    if active {
-                        let elapsed =
-                            (ctx.input(|i| i.time) - self.recording_started).max(0.0) as u64;
-                        format!(
-                            "Stop recording · {}:{:02}\nSave lossless stereo WAV",
-                            elapsed / 60,
-                            elapsed % 60
-                        )
-                    } else {
-                        "Record stereo WAV · choose a file to begin".into()
-                    }
-                } else if active {
-                    "Stop and reset · Space".into()
-                } else {
-                    "Play from beginning · Space".into()
-                };
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, &label)
-                });
-                if response.on_hover_text(label).clicked() {
-                    if record {
-                        if active {
-                            self.finish_recording(ctx);
-                        } else {
-                            self.start_recording(ctx);
-                        }
-                    } else {
-                        self.toggle_playback(ctx);
-                    }
-                }
-            }
-        });
-    }
-
     fn toggle_playback(&mut self, ctx: &egui::Context) {
         if self.audio.is_none() {
             if self.audio_error.is_some() {
@@ -1501,6 +1734,9 @@ impl Editor {
             return;
         }
         self.playing = !self.playing;
+        if self.playing {
+            self.play_started = ctx.input(|i| i.time);
+        }
         if !self.playing {
             self.finish_recording(ctx);
         }
@@ -1524,6 +1760,9 @@ impl Editor {
             Ok(recording) => {
                 self.recording = Some(recording);
                 self.recording_started = ctx.input(|i| i.time);
+                if !self.playing {
+                    self.play_started = self.recording_started;
+                }
                 self.playing = true;
                 a.play(true);
             }
@@ -1538,159 +1777,6 @@ impl Editor {
                 Err(error) => self.notify(ctx, format!("Recording stopped: {error}")),
             }
         }
-    }
-
-    fn toolbar(&mut self, ctx: &egui::Context) {
-        let button_width = ((self.canvas.width() - 160.0) / 10.0).clamp(16.0, 48.0);
-        egui::Area::new("tools".into())
-            .pivot(Align2::CENTER_TOP)
-            .fixed_pos(self.canvas.center_top() + Vec2::new(0.0, 16.0))
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                floating_frame().show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        for (tool, shortcut, label) in [
-                            (Tool::Select, "1", "Select · V / 1"),
-                            (Tool::Hand, "2", "Hand · H / 2"),
-                            (Tool::Rectangle, "3", "Rectangle · R / 3"),
-                            (Tool::Arrow, "4", "Arrow · A / 4"),
-                            (Tool::Text, "5", "Text · T / 5"),
-                            (Tool::Pencil, "6", "Free draw · P / 6"),
-                            (Tool::Line, "7", "Line · L / 7"),
-                            (Tool::Frame, "8", "Frame · F / 8"),
-                        ] {
-                            let (r, response) = ui
-                                .allocate_exact_size(Vec2::new(button_width, 52.0), Sense::click());
-                            if self.tool == tool || response.hovered() {
-                                ui.painter().rect_filled(
-                                    r,
-                                    7.0,
-                                    if self.tool == tool {
-                                        Color32::from_rgb(68, 58, 94)
-                                    } else {
-                                        Color32::from_rgb(44, 45, 56)
-                                    },
-                                );
-                            }
-                            tool_icon(
-                                ui.painter(),
-                                r.center() + Vec2::new(0.0, -7.0),
-                                tool,
-                                if self.tool == tool {
-                                    ACCENT
-                                } else {
-                                    color(INK)
-                                },
-                            );
-                            ui.painter().text(
-                                r.center_bottom() - Vec2::new(0.0, 4.0),
-                                Align2::CENTER_BOTTOM,
-                                if button_width >= 40.0 {
-                                    match tool {
-                                        Tool::Select => "Select",
-                                        Tool::Hand => "Pan",
-                                        Tool::Rectangle => "Box",
-                                        Tool::Arrow => "Cable",
-                                        Tool::Text => "Text",
-                                        Tool::Pencil => "Draw",
-                                        Tool::Line => "Line",
-                                        Tool::Frame => "Frame",
-                                    }
-                                } else {
-                                    shortcut
-                                },
-                                FontId::proportional(10.0),
-                                MUTED,
-                            );
-                            if response.clicked() {
-                                self.close_inspector();
-                                self.tool = tool;
-                                self.gesture = None;
-                            }
-                            response.on_hover_text(format!("{label}\n{}", tool.hint()));
-                        }
-                        ui.separator();
-                        ui.menu_button(
-                            egui::RichText::new("Ink")
-                                .color(color(self.color))
-                                .size(12.0),
-                            |ui| {
-                                ui.label("Ink color");
-                                ui.horizontal(|ui| {
-                                    for ink in [
-                                        INK,
-                                        MINT,
-                                        LILAC,
-                                        [226, 177, 134],
-                                        [221, 147, 162],
-                                        [138, 180, 221],
-                                    ] {
-                                        if ui
-                                            .button(
-                                                egui::RichText::new("•")
-                                                    .color(color(ink))
-                                                    .size(22.0),
-                                            )
-                                            .clicked()
-                                        {
-                                            self.color = ink;
-                                            let before = self.project.clone();
-                                            for e in &mut self.project.elements {
-                                                if self.selection.contains(&e.id) {
-                                                    e.color = ink;
-                                                }
-                                            }
-                                            self.history.record(before, &self.project);
-                                            ui.close_menu();
-                                        }
-                                    }
-                                });
-                            },
-                        );
-                        ui.separator();
-                        self.transport_buttons(ui, ctx, button_width);
-                        let (r, response) =
-                            ui.allocate_exact_size(Vec2::new(button_width, 52.0), Sense::click());
-                        if response.hovered() {
-                            ui.painter().rect_filled(r, 7.0, PANEL);
-                        }
-                        let c = r.center() - Vec2::new(0.0, 7.0);
-                        ui.painter().line_segment(
-                            [c + Vec2::new(-7.0, -7.0), c + Vec2::new(-7.0, 7.0)],
-                            Stroke::new(2.0, color(INK)),
-                        );
-                        ui.painter().add(egui::Shape::convex_polygon(
-                            vec![
-                                c + Vec2::new(-4.0, 0.0),
-                                c + Vec2::new(6.0, -7.0),
-                                c + Vec2::new(6.0, 7.0),
-                            ],
-                            color(INK),
-                            Stroke::NONE,
-                        ));
-                        if button_width >= 40.0 {
-                            ui.painter().text(
-                                r.center_bottom() - Vec2::new(0.0, 4.0),
-                                Align2::CENTER_BOTTOM,
-                                "Restart",
-                                FontId::proportional(10.0),
-                                MUTED,
-                            );
-                        }
-                        if response
-                            .on_hover_text(
-                                "Restart clocks, sequences and speech from the beginning",
-                            )
-                            .clicked()
-                        {
-                            if let Some(audio) = &self.audio {
-                                audio.restart();
-                            }
-                        }
-                    });
-                });
-            });
     }
 
     fn notices(&mut self, ctx: &egui::Context) {
@@ -2470,65 +2556,81 @@ impl Editor {
             .context
             .pointer_hover_pos()
             .is_some_and(|pos| r.expand(3.0).contains(pos));
-        p.rect_filled(
-            r,
-            3.0,
-            if !visible {
-                Color32::from_rgba_unmultiplied(25, 48, 65, 90)
-            } else if hovered {
-                Color32::from_rgb(24, 43, 55)
-            } else {
-                Color32::from_rgb(23, 35, 46)
-            },
-        );
-        let fraction = if visible {
-            parameter_fraction(m.kind, param, param.value(&m))
-        } else {
-            0.0
-        };
-        let fill = Rect::from_min_max(
-            r.min,
-            Pos2::new(r.left() + r.width() * fraction, r.bottom()),
-        );
-        p.rect_filled(
-            fill,
-            3.0,
-            Color32::from_rgba_unmultiplied(72, 157, 211, if hovered { 55 } else { 30 }),
-        );
-        rough_rect(
-            p,
-            r,
-            Stroke::new(
-                if hovered { 1.6 } else { 0.9 },
-                color(PARAMETER).gamma_multiply(if visible { 1.0 } else { 0.4 }),
-            ),
-            param as u64,
-        );
-        let value = param.format_value(&m);
+        let z = self.zoom;
         let label = if m.kind == Kind::Clock && param == Param::Frequency {
             "Tempo"
         } else {
             param.label()
         };
+        if !visible {
+            // A parameter that can be shown: faint, with a plus.
+            if hovered {
+                p.rect_filled(
+                    r,
+                    3.0 * z,
+                    Color32::from_rgba_unmultiplied(185, 172, 242, 18),
+                );
+            }
+            p.text(
+                Pos2::new(r.left() + 2.0 * z, r.center().y),
+                Align2::LEFT_CENTER,
+                format!("+ {label}"),
+                FontId::proportional(11.5 * z),
+                MUTED.gamma_multiply(if hovered { 1.0 } else { 0.6 }),
+            );
+            return;
+        }
+        if hovered {
+            p.rect_filled(
+                r.expand2(Vec2::new(3.0 * z, 1.0 * z)),
+                3.0 * z,
+                Color32::from_rgba_unmultiplied(185, 172, 242, 16),
+            );
+        }
+        let tint = if connected { color(MINT) } else { ACCENT };
+        // A thin line along the bottom, filled as far as the value.
+        let fraction = parameter_fraction(m.kind, param, param.value(&m)).clamp(0.0, 1.0);
+        let thickness = (2.0 * z).max(1.0);
+        let track = Rect::from_min_max(
+            Pos2::new(r.left(), r.bottom() - thickness - 1.0 * z),
+            Pos2::new(r.right(), r.bottom() - 1.0 * z),
+        );
+        p.rect_filled(track, thickness / 2.0, Color32::from_rgb(44, 46, 56));
+        p.rect_filled(
+            Rect::from_min_max(
+                track.min,
+                Pos2::new(track.left() + track.width() * fraction, track.bottom()),
+            ),
+            thickness / 2.0,
+            tint.gamma_multiply(if hovered { 1.0 } else { 0.85 }),
+        );
+        let y = track.top() - 1.0 * z - 6.5 * z;
+        let font = FontId::proportional(11.5 * z);
         p.text(
-            r.center(),
-            Align2::CENTER_CENTER,
-            if !visible {
-                format!("+ {}", label)
-            } else if editing {
-                format!("✓ {} {}", label, value)
+            Pos2::new(r.left() + 1.0 * z, y),
+            Align2::LEFT_CENTER,
+            if editing {
+                format!("✓ {label}")
             } else {
-                format!("{} {}", label, value)
+                label.to_owned()
             },
-            FontId::proportional(12.0 * self.zoom),
-            Color32::from_rgb(134, 196, 229).gamma_multiply(if visible || hovered {
-                1.0
+            font.clone(),
+            if hovered { color(INK) } else { MUTED },
+        );
+        let value = param.format_value(&m);
+        p.text(
+            Pos2::new(r.right() - 1.0 * z, y),
+            Align2::RIGHT_CENTER,
+            value,
+            font,
+            if connected {
+                color(MINT)
             } else {
-                0.5
-            }),
+                Color32::from_rgb(227, 228, 236)
+            },
         );
         if connected {
-            p.circle_filled(r.left_center(), 3.0 * self.zoom.sqrt(), color(CONTROL));
+            p.circle_filled(r.left_center(), 3.0 * z.sqrt(), color(CONTROL));
         }
     }
     fn annotation_bounds(&self, e: &Element) -> Option<Rect> {
@@ -4994,60 +5096,109 @@ impl Editor {
 
     fn modules_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let mut insert = None;
+        let mut pin = None;
         search_field(
             ui,
             &mut self.module_query,
             &format!("Search {} modules", catalog::MODULES.len()),
         );
-        ui.add_space(6.0);
-        egui::TopBottomPanel::bottom("modules-footer")
-            .show_separator_line(false)
-            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(0, 6)))
-            .show_inside(ui, |ui| {
-                let row = Row {
-                    shortcut: "F1",
-                    ..Row::new("Cheatsheet")
-                };
-                if row.show(ui, "cheatsheet").clicked() {
-                    self.help = true;
-                    self.reference_tab = 1;
+        ui.add_space(4.0);
+        let searching = !self.module_query.trim().is_empty();
+        let pinned_codes = self.settings.pinned.clone();
+        let mut open = self.current_group;
+        // One module row; right-click pins or unpins it.
+        let mut module_row = |ui: &mut egui::Ui, entry: &'static catalog::Entry, salt: &str| {
+            let name = plain_name(entry.code);
+            let response = Row {
+                glyph: Some(entry.category),
+                action: Some(Icon::Plus),
+                ..Row::new(&name)
+            }
+            .show(ui, (salt, entry.code));
+            let help = format!(
+                "{}\n\n{}\n\nAliases: {}\n\nClick to place · right-click to pin",
+                entry.description, entry.parameters, entry.aliases
+            );
+            help_beside(ui, &response, &help);
+            if response.clicked() {
+                insert = Some(entry);
+            }
+            let pinned = pinned_codes.iter().any(|c| c == entry.code);
+            response.context_menu(|ui| {
+                if ui
+                    .button(if pinned { "Unpin" } else { "Pin to the top" })
+                    .clicked()
+                {
+                    pin = Some((entry.code, !pinned));
+                    ui.close_menu();
                 }
             });
-        let searching = !self.module_query.trim().is_empty();
+        };
         egui::ScrollArea::vertical()
             .id_salt("module-list")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let mut count = self.own_modules_ui(ui);
+                if !searching {
+                    section(ui, "Pinned", "pinned-title", None);
+                    let pinned: Vec<&'static catalog::Entry> = pinned_codes
+                        .iter()
+                        .filter_map(|code| catalog::MODULES.iter().find(|e| e.code == code))
+                        .collect();
+                    if pinned.is_empty() {
+                        inset(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new("Right-click a module to pin it here.")
+                                    .size(11.5)
+                                    .color(MUTED),
+                            );
+                        });
+                    }
+                    for entry in pinned {
+                        module_row(ui, entry, "pinned");
+                    }
+                }
                 for &category in catalog::CATEGORIES {
-                    let entries: Vec<_> = catalog::MODULES
+                    let entries: Vec<&'static catalog::Entry> = catalog::MODULES
                         .iter()
                         .filter(|e| e.category == category && e.matches(&self.module_query))
                         .collect();
                     count += entries.len();
-                    if entries.is_empty() || !self.group(ui, category, searching) {
+                    let shown = if searching {
+                        !entries.is_empty()
+                    } else {
+                        open == Some(category)
+                    };
+                    if !shown {
                         continue;
                     }
+                    let title = side::short_category(category);
+                    let fold = if searching { None } else { Some(true) };
+                    if section(ui, title, ("menu-group", category), fold).clicked() {
+                        open = None;
+                    }
                     for entry in entries {
-                        let name = plain_name(entry.code);
-                        let kind = entry.kind.name();
+                        module_row(ui, entry, "module");
+                    }
+                }
+                if !searching {
+                    section(ui, "Categories", "categories-title", None);
+                    for &category in catalog::CATEGORIES {
+                        let total = catalog::MODULES
+                            .iter()
+                            .filter(|e| e.category == category)
+                            .count();
+                        let label = total.to_string();
+                        let here = open == Some(category);
                         let response = Row {
-                            detail: if kind.eq_ignore_ascii_case(&name) {
-                                ""
-                            } else {
-                                kind
-                            },
-                            action: Some(Icon::Plus),
-                            ..Row::new(&name)
+                            glyph: Some(category),
+                            shortcut: &label,
+                            selected: here,
+                            ..Row::new(side::short_category(category))
                         }
-                        .show(ui, ("module", entry.code));
-                        let help = format!(
-                            "{}\n\n{}\n\nAliases: {}",
-                            entry.description, entry.parameters, entry.aliases
-                        );
-                        help_beside(ui, &response, &help);
+                        .show(ui, ("category", category));
                         if response.clicked() {
-                            insert = Some(entry);
+                            open = if here { None } else { Some(category) };
                         }
                     }
                 }
@@ -5058,7 +5209,17 @@ impl Editor {
                         "No matching modules. Try ‘filter’, ‘noise’, or ‘glide’.",
                     );
                 }
+                ui.add_space(12.0);
             });
+        self.current_group = open;
+        if let Some((code, add)) = pin {
+            self.change_settings(|s| {
+                s.pinned.retain(|c| c != code);
+                if add {
+                    s.pinned.push(code.to_owned());
+                }
+            });
+        }
         if let Some(entry) = insert {
             self.place_module(entry);
             self.notify(
@@ -5162,7 +5323,6 @@ impl eframe::App for Editor {
         self.titlebar(ctx);
         self.sidebar_ui(ctx);
         self.canvas_ui(ctx);
-        self.toolbar(ctx);
         self.notices(ctx);
         self.inline_ui(ctx);
         self.inspector_ui(ctx);
@@ -5673,88 +5833,110 @@ fn draw_arrow(p: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke, zoom: f32, se
     p.line_segment([b - d * length + n * length * 0.45, b], stroke);
     p.line_segment([b - d * length - n * length * 0.45, b], stroke);
 }
-fn tool_icon(p: &egui::Painter, c: Pos2, tool: Tool, ink: Color32) {
-    let s = Stroke::new(1.4, ink);
+/// The tools' icons for the title bar: one line weight on a 24-point grid, drawn at 18
+/// points around `c`, with a soft fill of the same colour (two-tone).
+fn tool_glyph(p: &egui::Painter, c: Pos2, tool: Tool, ink: Color32) {
+    let k = 0.75;
+    let at = |x: f32, y: f32| c + Vec2::new((x - 12.0) * k, (y - 12.0) * k);
+    let s = Stroke::new(1.35, ink);
+    let soft = ink.gamma_multiply(0.24);
+    let line = |points: &[(f32, f32)]| {
+        p.add(egui::Shape::line(
+            points.iter().map(|&(x, y)| at(x, y)).collect(),
+            s,
+        ));
+        // Round ends.
+        for &(x, y) in [points[0], points[points.len() - 1]].iter() {
+            p.circle_filled(at(x, y), s.width / 2.0, ink);
+        }
+    };
+    let curve = |a: (f32, f32), b: (f32, f32), c2: (f32, f32), d: (f32, f32)| -> Vec<(f32, f32)> {
+        (0..=16)
+            .map(|i| {
+                let t = i as f32 / 16.0;
+                let u = 1.0 - t;
+                (
+                    u * u * u * a.0
+                        + 3.0 * u * u * t * b.0
+                        + 3.0 * u * t * t * c2.0
+                        + t * t * t * d.0,
+                    u * u * u * a.1
+                        + 3.0 * u * u * t * b.1
+                        + 3.0 * u * t * t * c2.1
+                        + t * t * t * d.1,
+                )
+            })
+            .collect()
+    };
     match tool {
         Tool::Select => {
-            p.add(egui::Shape::closed_line(
-                vec![
-                    c + Vec2::new(-6.0, -9.0),
-                    c + Vec2::new(-5.0, 9.0),
-                    c + Vec2::new(0.0, 4.0),
-                    c + Vec2::new(6.0, 8.0),
-                    c + Vec2::new(8.0, 5.0),
-                    c + Vec2::new(2.0, 1.0),
-                    c + Vec2::new(8.0, -2.0),
-                ],
-                s,
+            let shape: Vec<Pos2> = [(5.5, 3.5), (18.5, 10.5), (12.9, 12.1), (10.5, 17.5)]
+                .map(|(x, y)| at(x, y))
+                .to_vec();
+            p.add(egui::Shape::convex_polygon(
+                shape.clone(),
+                soft,
+                Stroke::NONE,
             ));
-        }
-        Tool::Rectangle => rough_rect(p, Rect::from_center_size(c, Vec2::new(18.0, 16.0)), s, 0),
-        Tool::Arrow => draw_arrow(
-            p,
-            c + Vec2::new(-9.0, 7.0),
-            c + Vec2::new(9.0, -7.0),
-            s,
-            0.8,
-            0,
-        ),
-        Tool::Text => {
-            p.text(
-                c,
-                Align2::CENTER_CENTER,
-                "T",
-                FontId::proportional(23.0),
-                ink,
-            );
-        }
-        Tool::Frame => {
-            let r = Rect::from_center_size(c, Vec2::new(19.0, 17.0));
-            for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let corner = r.center() + r.size() * 0.5 * Vec2::new(x, y);
-                p.line_segment([corner, corner - Vec2::new(5.0 * x, 0.0)], s);
-                p.line_segment([corner, corner - Vec2::new(0.0, 5.0 * y)], s);
-            }
-        }
-        Tool::Line => {
-            p.line_segment([c + Vec2::new(-8.0, 8.0), c + Vec2::new(8.0, -8.0)], s);
-        }
-        Tool::Pencil => {
-            p.add(egui::Shape::line(
-                vec![
-                    c + Vec2::new(-9.0, 5.0),
-                    c + Vec2::new(-5.0, -4.0),
-                    c + Vec2::new(0.0, 5.0),
-                    c + Vec2::new(4.0, -5.0),
-                    c + Vec2::new(9.0, -1.0),
-                ],
-                s,
-            ));
+            p.add(egui::Shape::closed_line(shape, s));
         }
         Tool::Hand => {
-            p.add(egui::Shape::line(
-                vec![
-                    c + Vec2::new(-7.0, 0.0),
-                    c + Vec2::new(-8.0, -3.0),
-                    c + Vec2::new(-5.0, -4.0),
-                    c + Vec2::new(-3.0, 0.0),
-                    c + Vec2::new(-3.0, -9.0),
-                    c + Vec2::new(0.0, -9.0),
-                    c + Vec2::new(0.0, -2.0),
-                    c + Vec2::new(2.0, -8.0),
-                    c + Vec2::new(5.0, -7.0),
-                    c + Vec2::new(5.0, -1.0),
-                    c + Vec2::new(8.0, -3.0),
-                    c + Vec2::new(9.0, 0.0),
-                    c + Vec2::new(6.0, 8.0),
-                    c + Vec2::new(-1.0, 9.0),
-                    c + Vec2::new(-7.0, 0.0),
-                ],
-                s,
+            for (x, top) in [(8.0, 8.0), (11.0, 5.0), (14.0, 5.5), (17.0, 8.5)] {
+                line(&[(x, top), (x, 12.5)]);
+            }
+            let mut palm = vec![(5.0, 12.0)];
+            palm.extend(curve((5.0, 12.0), (6.5, 16.0), (8.0, 20.0), (12.5, 20.0)));
+            palm.extend(curve(
+                (12.5, 20.0),
+                (17.5, 20.0),
+                (19.0, 16.0),
+                (17.0, 12.5),
             ));
+            line(&palm);
+        }
+        Tool::Rectangle => {
+            let r = Rect::from_min_max(at(4.0, 5.5), at(20.0, 18.5));
+            p.rect_filled(r, 2.5 * k, soft);
+            p.rect_stroke(r, 2.5 * k, s, StrokeKind::Middle);
+        }
+        Tool::Arrow => {
+            line(&curve((6.5, 17.5), (6.5, 11.0), (17.5, 13.0), (17.5, 6.5)));
+            p.circle_filled(at(6.5, 18.0), 1.9 * k * 1.2, ink);
+            p.circle_filled(at(17.5, 6.0), 1.9 * k * 1.2, ink);
+        }
+        Tool::Text => {
+            p.rect_filled(Rect::from_min_max(at(5.5, 5.0), at(18.5, 7.0)), 0.0, soft);
+            line(&[(5.5, 7.0), (5.5, 5.0), (18.5, 5.0), (18.5, 7.0)]);
+            line(&[(12.0, 5.0), (12.0, 19.0)]);
+            line(&[(9.5, 19.0), (14.5, 19.0)]);
+        }
+        Tool::Pencil => {
+            let wave: Vec<(f32, f32)> = (0..=28)
+                .map(|i| {
+                    let t = i as f32 / 28.0;
+                    (
+                        3.5 + 17.0 * t,
+                        12.0 - 3.6 * (t * std::f32::consts::TAU * 1.5).sin(),
+                    )
+                })
+                .collect();
+            line(&wave);
+        }
+        Tool::Line => line(&[(5.0, 19.0), (19.0, 5.0)]),
+        Tool::Frame => {
+            p.rect_filled(
+                Rect::from_min_max(at(4.0, 4.0), at(20.0, 20.0)),
+                1.5 * k,
+                ink.gamma_multiply(0.14),
+            );
+            line(&[(4.0, 8.5), (4.0, 4.0), (8.5, 4.0)]);
+            line(&[(15.5, 4.0), (20.0, 4.0), (20.0, 8.5)]);
+            line(&[(20.0, 15.5), (20.0, 20.0), (15.5, 20.0)]);
+            line(&[(8.5, 20.0), (4.0, 20.0), (4.0, 15.5)]);
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5770,7 +5952,6 @@ mod tests {
                 editor.titlebar(ctx);
                 editor.sidebar_ui(ctx);
                 editor.canvas_ui(ctx);
-                editor.toolbar(ctx);
             },
         )
     }
@@ -5870,13 +6051,19 @@ mod tests {
         );
         let at = center(&e, "menu-tab", "Modules");
         click(&mut e, size, at);
+        // One category is open at a time, from the list at the bottom.
         let category = catalog::CATEGORIES[1];
+        let row = |e: &Editor| {
+            let id = egui::Id::new(("menu-row", ("category", category)));
+            e.context.read_response(id).unwrap().rect.center()
+        };
+        let at = row(&e);
+        click(&mut e, size, at);
+        assert_eq!(e.current_group, Some(category));
+        // Its title, now at the top, folds it again.
         let at = center(&e, "menu-group", category);
         click(&mut e, size, at);
-        assert!(e.open_groups.contains(category));
-        let at = center(&e, "menu-group", category);
-        click(&mut e, size, at);
-        assert!(!e.open_groups.contains(category));
+        assert_eq!(e.current_group, None);
         e.sync_graph();
         assert_eq!(e.project, project);
         assert_eq!(e.graph, graph);
@@ -5921,7 +6108,7 @@ mod tests {
     }
 
     #[test]
-    fn unified_toolbar_stays_centered_and_fits_with_sidebar_open_or_closed() {
+    fn tools_and_transport_share_the_title_bar_without_overlapping() {
         for width in [760.0, 1280.0] {
             for sidebar in [None, Some(SidebarTab::Modules)] {
                 let mut e = Editor::create(egui::Context::default());
@@ -5929,15 +6116,17 @@ mod tests {
                 for _ in 0..3 {
                     shell_frame(&mut e, Vec2::new(width, 860.0), vec![]);
                 }
-                let tools = e.context.memory(|m| m.area_rect("tools").unwrap());
-                assert!(
-                    (tools.center().x - e.canvas.center().x).abs() < 1.0,
-                    "{tools:?} {:?}",
-                    e.canvas
-                );
-                assert!(tools.left() >= e.canvas.left() && tools.right() <= e.canvas.right());
-                assert!(tools.top() >= TITLEBAR_HEIGHT);
-                assert!(e.context.memory(|m| m.area_rect("transport").is_none()));
+                let rect = |id: egui::Id| e.context.read_response(id).unwrap().rect;
+                let first = rect(egui::Id::new(("tool", "Select · V / 1")));
+                let last = rect(egui::Id::new(("tool", "Frame · F / 8")));
+                let ink = rect(egui::Id::new("ink-color"));
+                let restart = rect(egui::Id::new("transport-restart"));
+                for r in [first, last, ink, restart] {
+                    assert!(r.top() >= 0.0 && r.bottom() <= TITLEBAR_HEIGHT, "{r:?}");
+                }
+                assert!(first.left() >= 86.0, "{first:?}");
+                assert!(ink.right() < restart.left(), "{ink:?} {restart:?}");
+                assert!(e.context.memory(|m| m.area_rect("tools").is_none()));
             }
         }
     }

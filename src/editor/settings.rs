@@ -19,6 +19,8 @@ pub(super) struct Settings {
     /// None follows the system default.
     pub output_device: Option<String>,
     pub show_signals: bool,
+    /// Module codes pinned to the top of the Modules tab, in order.
+    pub pinned: Vec<String>,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -27,6 +29,7 @@ impl Default for Settings {
             volume: 1.0,
             output_device: None,
             show_signals: true,
+            pinned: ["OSC", "LPF", "LFO", "OUT"].map(String::from).to_vec(),
         }
     }
 }

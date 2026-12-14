@@ -90,6 +90,8 @@ for key in sorted(shipped):
             add(font, (fonts / f).read_text(encoding='utf-8', errors='replace'))
 add('Caveat font', (root / 'assets/Caveat-LICENSE.txt').read_text(encoding='utf-8'))
 index.append('  Caveat font: OFL-1.1. https://github.com/googlefonts/caveat')
+add('Inter font', (root / 'assets/Inter-LICENSE.txt').read_text(encoding='utf-8'))
+index.append('  Inter font: OFL-1.1. https://github.com/rsms/inter')
 
 rule = '=' * 78
 out = ['Third-party software in Squigs',
