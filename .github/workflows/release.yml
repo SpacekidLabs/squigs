@@ -1,8 +1,23 @@
 name: Release
 
-# Builds the universal macOS app (Apple Silicon + Intel) and attaches the DMG to a draft GitHub Release.
+# Builds the universal macOS app (Apple Silicon + Intel), signs it with the Developer ID, notarizes
+# the DMG and attaches it to a draft GitHub Release. It never uploads an unsigned DMG: without the
+# signing secrets it stops, and it leaves a release that already exists for the tag alone (a release
+# made on the Mac with ./scripts/bundle-macos.sh keeps its own DMG).
+#
+# Secrets (Settings → Secrets → Actions, pasted with ~/.signing/spacekidlabs/copy-secret.sh):
+#   MACOS_CERT_APP_P12, MACOS_CERTS_PASSWORD, APPLE_API_KEY_P8, APPLE_API_KEY_ID, APPLE_API_ISSUER
 #
 # To release a new version:
+#   1. Set "version" in Cargo.toml (e.g. 0.13.0), run `cargo check` so Cargo.lock follows, and commit.
+#   2. Tag that commit with the same version and write the release notes in the tag message,
+#      one change per line:
+#        git tag -a v0.13.0 -m "- Added ...
+#        - Fixed ..."
+#        git push origin v0.13.0
+#   3. Check the draft on GitHub (Releases) and press Publish.
+
+on:
 #   1. Set "version" in Cargo.toml (e.g. 0.12.0), run `cargo check` so Cargo.lock follows, and commit.
 #   2. Tag that commit with the same version and write the release notes in the tag message,
 #      one change per line:
@@ -47,14 +62,70 @@ jobs:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
 
+      # A release made on the Mac (signed and notarized there) is never touched.
+      - name: Stop if this tag already has a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null | grep -q false; then
+            echo "::notice::$GITHUB_REF_NAME is already released; leaving its files alone"
+            echo "SKIP_RELEASE=1" >> "$GITHUB_ENV"
+          fi
+
       - name: Test
+        if: env.SKIP_RELEASE != '1'
         run: cargo test --locked
 
-      # Ad-hoc signed only (no Apple Developer ID), so macOS asks users to allow it on first launch.
-      - name: Build the universal app and DMG
+      # Developer ID signing + notarization. A release is never made without the secrets.
+      - name: Load the Developer ID certificate and the notarization key
+        if: env.SKIP_RELEASE != '1'
+        env:
+          MACOS_CERT_APP_P12: ${{ secrets.MACOS_CERT_APP_P12 }}
+          MACOS_CERTS_PASSWORD: ${{ secrets.MACOS_CERTS_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          for v in MACOS_CERT_APP_P12 MACOS_CERTS_PASSWORD APPLE_API_KEY_P8 APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            [ -n "${!v}" ] || { echo "::error::Secret $v is missing: the DMG can't be signed and notarized"; exit 1; }
+          done
+          KC="$RUNNER_TEMP/signing.keychain-db"
+          KC_PW="$(openssl rand -base64 24)"
+          security create-keychain -p "$KC_PW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PW" "$KC"
+          echo "$MACOS_CERT_APP_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MACOS_CERTS_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/cert.p12"
+          # Apple's Developer ID intermediate, so the chain is complete on any runner image.
+          curl -sSfL -o "$RUNNER_TEMP/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          {
+            echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8"
+            echo "APPLE_API_KEY_ID=$APPLE_API_KEY_ID"
+            echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+          } >> "$GITHUB_ENV"
+
+      - name: Build, sign and notarize the universal app and DMG
+        if: env.SKIP_RELEASE != '1'
         run: ./scripts/bundle-macos.sh
 
+      # Release check: no draft release unless the DMG is signed, notarized and stapled.
+      - name: Check the DMG is notarized
+        if: env.SKIP_RELEASE != '1'
+        run: |
+          for dmg in dist/*.dmg; do
+            assess="$(spctl --assess --type open --context context:primary-signature -v "$dmg" 2>&1 || true)"
+            echo "$assess"
+            [[ "$assess" == *"source=Notarized Developer ID"* ]] || { echo "::error::$dmg isn't notarized"; exit 1; }
+            xcrun stapler validate "$dmg"
+          done
+
       - name: Create the draft release
+        if: env.SKIP_RELEASE != '1'
         uses: softprops/action-gh-release@v2
         with:
           name: Squigs ${{ github.ref_name }}

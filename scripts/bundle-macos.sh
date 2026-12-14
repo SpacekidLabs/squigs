@@ -125,7 +125,13 @@ if [ "$signed" = 1 ]; then
     echo "note: SKL_NO_NOTARIZE=1, $dmg is signed but NOT notarized: don't publish it" >&2
   else
     echo "Notarizing $dmg (usually a few minutes)..."
-    xcrun notarytool submit "$dmg" --keychain-profile "${SKL_NOTARY_PROFILE:-spacekidlabs}" --wait --timeout 2h
+    # CI logs in with an App Store Connect API key; this Mac with the notarytool profile.
+    if [ -n "${APPLE_API_KEY_PATH:-}" ]; then
+      xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY_ID" \
+        --issuer "$APPLE_API_ISSUER" --wait --timeout 2h
+    else
+      xcrun notarytool submit "$dmg" --keychain-profile "${SKL_NOTARY_PROFILE:-spacekidlabs}" --wait --timeout 2h
+    fi
     xcrun stapler staple "$dmg"
     spctl --assess --type open --context context:primary-signature -v "$dmg"
   fi
