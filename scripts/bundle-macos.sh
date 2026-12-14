@@ -1,7 +1,11 @@
 #!/bin/sh
 # Builds Squigs.app as a universal binary (Apple Silicon + Intel) and packages it as
-# dist/Squigs-<version>-universal.dmg. Ad-hoc signed, not notarized.
-# With --dev: a quick debug app for this Mac only, without a DMG.
+# dist/Squigs-<version>-universal.dmg.
+# With the "Developer ID Application" certificate in the keychain the app and the DMG are
+# signed with it (hardened runtime, secure timestamp), the DMG is notarized by Apple with the
+# notarytool profile "spacekidlabs", and the ticket is stapled. Without it: ad-hoc, and says so.
+# Switches: SKL_UNSIGNED=1 (ad-hoc anyway), SKL_NO_NOTARIZE=1 (sign but don't notarize).
+# With --dev: a quick debug app for this Mac only, ad-hoc signed, without a DMG.
 #
 # The universal build needs both Rust targets:
 #   rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -90,7 +94,18 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 </array>
 </dict></plist>
 PLIST
-codesign --force --sign - "$bundle"
+app_id="Developer ID Application: yohai carmel (86824VTUD6)"
+signed=0
+if [ "${1:-}" != --dev ] && [ "${SKL_UNSIGNED:-}" != 1 ] &&
+   security find-identity -v -p codesigning | grep -qF "\"$app_id\""; then
+  signed=1
+fi
+if [ "$signed" = 1 ]; then
+  codesign --force --options runtime --timestamp --sign "$app_id" "$bundle"
+else
+  [ "${1:-}" = --dev ] || echo "warning: no Developer ID certificate: ad-hoc signed, macOS will warn" >&2
+  codesign --force --sign - "$bundle"
+fi
 codesign --verify --deep --strict "$bundle"
 echo "Created $bundle ($(lipo -archs "$bundle/Contents/MacOS/Squigs"))"
 [ "${1:-}" = --dev ] && exit 0
@@ -104,5 +119,16 @@ cp -R "$bundle" "$stage/"
 ln -s /Applications "$stage/Applications"
 hdiutil create -volname "Squigs $version" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg" >/dev/null
 rm -rf "$stage"
+if [ "$signed" = 1 ]; then
+  codesign --force --timestamp --sign "$app_id" "$dmg"
+  if [ "${SKL_NO_NOTARIZE:-}" = 1 ]; then
+    echo "note: SKL_NO_NOTARIZE=1, $dmg is signed but NOT notarized: don't publish it" >&2
+  else
+    echo "Notarizing $dmg (usually a few minutes)..."
+    xcrun notarytool submit "$dmg" --keychain-profile "${SKL_NOTARY_PROFILE:-spacekidlabs}" --wait --timeout 2h
+    xcrun stapler staple "$dmg"
+    spctl --assess --type open --context context:primary-signature -v "$dmg"
+  fi
+fi
 echo "Created $dmg"
 
